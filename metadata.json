@@ -1,0 +1,6 @@
+{
+  "name": "Buoho District CHMS",
+  "description": "Buoho District Church Management System - Administrative, Pastoral, Secretariat & Local Assembly operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
