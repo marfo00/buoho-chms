@@ -43,13 +43,50 @@ class StorageService {
       this.users = storedUsers ? JSON.parse(storedUsers) : INITIAL_USERS;
 
       const storedOfficers = localStorage.getItem('chms_officers');
-      this.officers = storedOfficers ? JSON.parse(storedOfficers) : INITIAL_OFFICERS;
+      if (storedOfficers) {
+        try {
+          const parsed = JSON.parse(storedOfficers);
+          if (Array.isArray(parsed) && parsed.length >= INITIAL_OFFICERS.length) {
+            // Check if photoUrls are populated
+            const hasPhotos = parsed.some((o: ChurchOfficer) => Boolean(o.photoUrl));
+            this.officers = hasPhotos ? parsed : INITIAL_OFFICERS;
+          } else {
+            // Merge custom added officers with new baseline officers
+            const existingIds = new Set(parsed.map((o: ChurchOfficer) => o.id));
+            const merged = [...INITIAL_OFFICERS];
+            for (const off of parsed) {
+              if (!INITIAL_OFFICERS.some((io) => io.id === off.id)) {
+                merged.push(off);
+              }
+            }
+            merged.sort((a, b) => a.fullName.localeCompare(b.fullName));
+            this.officers = merged;
+            this.save('chms_officers', this.officers);
+          }
+        } catch {
+          this.officers = INITIAL_OFFICERS;
+        }
+      } else {
+        this.officers = INITIAL_OFFICERS;
+        this.save('chms_officers', this.officers);
+      }
 
       const storedMembers = localStorage.getItem('chms_members');
-      this.members = storedMembers ? JSON.parse(storedMembers) : INITIAL_MEMBERS;
+      if (storedMembers) {
+        try {
+          const parsed = JSON.parse(storedMembers);
+          const hasPhotos = parsed.some((m: Member) => Boolean(m.photoUrl));
+          this.members = hasPhotos ? parsed : INITIAL_MEMBERS;
+        } catch {
+          this.members = INITIAL_MEMBERS;
+        }
+      } else {
+        this.members = INITIAL_MEMBERS;
+        this.save('chms_members', this.members);
+      }
 
-      const storedAssemblies = localStorage.getItem('chms_assemblies');
-      this.assemblies = storedAssemblies ? JSON.parse(storedAssemblies) : INITIAL_ASSEMBLIES;
+      this.assemblies = INITIAL_ASSEMBLIES;
+      this.save('chms_assemblies', this.assemblies);
 
       const storedWelfare = localStorage.getItem('chms_welfare');
       this.welfareEvents = storedWelfare ? JSON.parse(storedWelfare) : INITIAL_WELFARE_EVENTS;

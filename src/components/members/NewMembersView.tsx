@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { AgeClass, Member, MembershipStatus } from '../../types/chms';
+import { PersonAvatar } from '../common/PersonAvatar';
 import {
   UserPlus,
   ArrowRightLeft,
@@ -216,10 +217,75 @@ export const NewMembersView: React.FC = () => {
         </div>
       </div>
 
-      {/* Movement Members Table */}
+      {/* Movement Members Table & Mobile Cards */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        {/* Mobile Movement Cards (sm:hidden) */}
+        <div className="block sm:hidden divide-y divide-slate-100">
+          {filtered.length === 0 ? (
+            <div className="p-8 text-center text-slate-400 text-xs">
+              No new converts or transfers match current filters.
+            </div>
+          ) : (
+            filtered.map((m) => (
+              <div key={m.id} className="p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <PersonAvatar
+                      photoUrl={m.photoUrl}
+                      name={m.fullName}
+                      gender={m.gender}
+                      size="md"
+                    />
+                    <div>
+                      <h4 className="font-bold text-slate-900 text-sm leading-tight">{m.fullName}</h4>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {m.localAssemblyName} • {m.gender}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                      m.membershipStatus === 'New Convert'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : m.membershipStatus === 'Transferred In'
+                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                    }`}
+                  >
+                    {m.membershipStatus === 'New Convert' && <Sparkles className="w-3 h-3" />}
+                    {m.membershipStatus === 'Transferred In' && <ArrowDownLeft className="w-3 h-3" />}
+                    {m.membershipStatus === 'Transferred Out' && <ArrowUpRight className="w-3 h-3" />}
+                    <span>{m.membershipStatus}</span>
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                      {m.ageClass}
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Rec: {m.dateJoined}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-600">
+                    {m.phone || 'No phone'}
+                  </span>
+                </div>
+
+                {m.pastoralNotes && (
+                  <p className="text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg italic border border-slate-100">
+                    "{m.pastoralNotes}"
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table View (hidden sm:block) */}
+        <div className="hidden sm:block overflow-x-auto">
+          <table className="w-full text-left text-xs min-w-[640px]">
             <thead className="bg-slate-50/80 border-b border-slate-200/80 text-slate-500 uppercase tracking-wider font-semibold">
               <tr>
                 <th className="px-5 py-3.5">Member Name</th>
@@ -241,8 +307,18 @@ export const NewMembersView: React.FC = () => {
                 filtered.map((m) => (
                   <tr key={m.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="px-5 py-4">
-                      <div className="font-bold text-slate-900 text-sm leading-tight">{m.fullName}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">{m.gender} • {m.phone || 'No phone'}</div>
+                      <div className="flex items-center gap-3">
+                        <PersonAvatar
+                          photoUrl={m.photoUrl}
+                          name={m.fullName}
+                          gender={m.gender}
+                          size="md"
+                        />
+                        <div>
+                          <div className="font-bold text-slate-900 text-sm leading-tight">{m.fullName}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">{m.gender} • {m.phone || 'No phone'}</div>
+                        </div>
+                      </div>
                     </td>
 
                     <td className="px-5 py-4">

@@ -74,10 +74,51 @@ export const AuditLogsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Audit Log Table */}
+      {/* Audit Log Table & Mobile Cards */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        {/* Mobile Audit Log Cards (sm:hidden) */}
+        <div className="block sm:hidden divide-y divide-slate-100">
+          {filtered.length === 0 ? (
+            <div className="p-8 text-center text-slate-400 text-xs">
+              No audit logs match current filters.
+            </div>
+          ) : (
+            filtered.map((log) => (
+              <div key={log.id} className="p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-mono font-bold text-slate-900 text-xs bg-slate-100 px-2 py-0.5 rounded">
+                      {log.action}
+                    </span>
+                    <div className="font-bold text-slate-800 text-xs mt-1.5">{log.userName}</div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      log.severity === 'critical'
+                        ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                        : log.severity === 'warning'
+                        ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                        : 'bg-blue-50 text-blue-700 border border-blue-200'
+                    }`}
+                  >
+                    {log.severity.toUpperCase()}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-700 leading-snug">{log.details}</p>
+
+                <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[10px] text-slate-400">
+                  <span>Module: {log.module}</span>
+                  <span className="font-mono">{log.timestamp}</span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table View (hidden sm:block) */}
+        <div className="hidden sm:block overflow-x-auto">
+          <table className="w-full text-left text-xs min-w-[640px]">
             <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
               <tr>
                 <th className="px-5 py-3.5">Timestamp</th>

@@ -192,6 +192,21 @@ export const SystemSettingsView: React.FC = () => {
                 <p>1. Run the script in <code className="bg-slate-200 px-1 py-0.5 rounded font-mono text-[10px]">supabase/schema.sql</code> in your Supabase SQL Editor.</p>
                 <p>2. Add <code className="bg-slate-200 px-1 py-0.5 rounded font-mono text-[10px]">VITE_SUPABASE_URL</code> and <code className="bg-slate-200 px-1 py-0.5 rounded font-mono text-[10px]">VITE_SUPABASE_ANON_KEY</code> to your Vercel Project Settings.</p>
               </div>
+
+              <div className="mt-3 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await storageService.syncFromSupabase();
+                    setSavedMsg(true);
+                    setTimeout(() => setSavedMsg(false), 3000);
+                  }}
+                  className="w-full py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Test &amp; Sync Supabase Connection</span>
+                </button>
+              </div>
             </div>
 
             <div className="mt-6 pt-4 border-t border-slate-100">

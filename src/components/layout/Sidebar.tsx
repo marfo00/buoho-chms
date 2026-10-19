@@ -1,5 +1,7 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { ChurchLogo } from '../common/ChurchLogo';
+import { PersonAvatar } from '../common/PersonAvatar';
 import {
   LayoutDashboard,
   Users,
@@ -13,20 +15,33 @@ import {
   Settings,
   History,
   LogOut,
-  ChevronDown,
   Eye,
-  Cross,
+  X,
+  ChevronRight,
 } from 'lucide-react';
 
 interface SidebarProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
-  collapsed?: boolean;
-  onToggleCollapse?: () => void;
+  isOpen?: boolean;
+  onClose?: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => {
-  const { currentUser, effectivePortal, effectiveRole, effectiveAssemblyName, logout, switchPerspective, perspective } = useAuth();
+export const Sidebar: React.FC<SidebarProps> = ({
+  currentTab,
+  onSelectTab,
+  isOpen = false,
+  onClose,
+}) => {
+  const {
+    currentUser,
+    effectivePortal,
+    effectiveRole,
+    effectiveAssemblyName,
+    logout,
+    switchPerspective,
+    perspective,
+  } = useAuth();
 
   // Navigation Items per Portal
   const getNavItems = () => {
@@ -39,7 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
           { id: 'officers', label: 'Officers Directory', icon: ShieldCheck },
           { id: 'locals', label: 'Local Assemblies', icon: Church },
           { id: 'attendance', label: 'Attendance Administration', icon: CalendarCheck },
-          { id: 'welfare', label: 'Officers Welfare (WhatsApp)', icon: HeartHandshake },
+          { id: 'welfare', label: 'Officers Welfare (WhatsApp)', icon: HeartHandshake, badge: 'WhatsApp' },
           { id: 'reports', label: 'Reports & Returns', icon: FileText },
           { id: 'users', label: 'User Accounts (IT)', icon: UserCog, highlight: true },
           { id: 'audit', label: 'Audit Logs', icon: History },
@@ -52,7 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
           { id: 'members', label: 'District Members', icon: Users },
           { id: 'new_members', label: 'New Members & Transfers', icon: UserPlus },
           { id: 'officers', label: 'District Officers', icon: ShieldCheck },
-          { id: 'welfare', label: 'Officers Welfare (WhatsApp)', icon: HeartHandshake },
+          { id: 'welfare', label: 'Officers Welfare (WhatsApp)', icon: HeartHandshake, badge: 'WhatsApp' },
           { id: 'locals', label: 'Local Assemblies', icon: Church },
           { id: 'reports', label: 'District Reports & Returns', icon: FileText },
         ];
@@ -64,7 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
           { id: 'new_members', label: 'New Members Compilation', icon: UserPlus },
           { id: 'officers', label: 'Officers Directory', icon: ShieldCheck },
           { id: 'locals', label: 'Local Compilation Status', icon: Church },
-          { id: 'welfare', label: 'Officers Welfare (WhatsApp)', icon: HeartHandshake },
+          { id: 'welfare', label: 'Officers Welfare (WhatsApp)', icon: HeartHandshake, badge: 'WhatsApp' },
           { id: 'reports', label: 'Reports & District Returns', icon: FileText },
         ];
 
@@ -90,65 +105,85 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
       case 'superadmin':
         return 'SUPERADMIN PORTAL';
       case 'district_pastor':
-        return 'DISTRICT PASTOR PORTAL';
+        return 'DIST. PASTOR PORTAL';
       case 'district_secretariat':
-        return 'SECRETARIAT / CLERK PORTAL';
+        return 'SECRETARIAT PORTAL';
       case 'local_assembly':
-        return `LOCAL PRESIDING ELDER PORTAL`;
+        return 'LOCAL PRESIDING ELDER';
     }
   };
 
   const isSuperadminUser = currentUser?.role === 'superadmin';
 
-  return (
-    <aside className="w-64 bg-[#0B132B] text-slate-300 flex flex-col shrink-0 min-h-screen border-r border-slate-800 select-none shadow-xl">
+  const handleItemClick = (id: string) => {
+    onSelectTab(id);
+    if (onClose) {
+      onClose();
+    }
+  };
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full bg-[#080E24] text-slate-300 border-r border-slate-800/80 select-none shadow-2xl">
       {/* Brand & Church Identity */}
-      <div className="p-5 border-b border-slate-800/80 bg-[#080E1F]">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B38F20] flex items-center justify-center text-slate-950 font-black shadow-md shadow-amber-500/10">
-            <Cross className="w-5 h-5 text-slate-950" />
+      <div className="p-4 sm:p-5 border-b border-slate-800/80 bg-[#060A1B] relative">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <ChurchLogo size={42} />
+            <div className="overflow-hidden">
+              <h1 className="font-extrabold text-white text-sm sm:text-base leading-tight tracking-tight">
+                BUOHO DISTRICT
+              </h1>
+              <p className="text-[10px] font-bold text-amber-400 uppercase tracking-widest mt-0.5">
+                The Church of Pentecost
+              </p>
+            </div>
           </div>
-          <div className="overflow-hidden">
-            <h1 className="font-bold text-white text-base leading-snug tracking-tight">
-              BUOHO DISTRICT
-            </h1>
-            <p className="text-[11px] font-medium text-amber-400 uppercase tracking-wider">
-              The Church of Pentecost
-            </p>
-          </div>
+
+          {/* Close button for mobile and tablet */}
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              aria-label="Close menu"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
         </div>
 
         {/* Portal Type Badge */}
-        <div className="mt-4 pt-3 border-t border-slate-800/60">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-400/10 border border-amber-400/30 text-amber-400 text-[10px] font-bold tracking-wider">
+        <div className="mt-3.5 pt-3 border-t border-slate-800/60 flex items-center justify-between">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-400/10 border border-amber-400/30 text-amber-300 text-[10px] font-extrabold tracking-wider uppercase">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
             {getPortalLabel()}
           </div>
           {effectivePortal === 'local_assembly' && effectiveAssemblyName && (
-            <div className="text-[11px] text-slate-400 mt-1 font-medium truncate">
-              {effectiveAssemblyName}
-            </div>
+            <span className="text-[10px] text-slate-400 font-medium truncate max-w-[120px]">
+              {effectiveAssemblyName.replace(' Assembly', '')}
+            </span>
           )}
         </div>
       </div>
 
       {/* Superadmin Perspective Switcher Tool */}
       {isSuperadminUser && (
-        <div className="px-3 pt-3 pb-1 border-b border-slate-800/60 bg-slate-900/40">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 flex items-center justify-between px-2">
-            <span className="flex items-center gap-1 text-amber-400/90">
-              <Eye className="w-3 h-3" /> Inspect Jurisdiction
+        <div className="px-3 pt-3 pb-2 border-b border-slate-800/60 bg-slate-900/40">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 flex items-center justify-between px-1">
+            <span className="flex items-center gap-1 text-amber-400 font-semibold">
+              <Eye className="w-3 h-3" /> Inspect Portal View
             </span>
             {perspective && (
-              <span className="text-[9px] bg-amber-400 text-slate-950 px-1 rounded font-bold">ACTIVE</span>
+              <span className="text-[9px] bg-amber-400 text-slate-950 px-1.5 py-0.2 rounded font-extrabold">
+                ACTIVE
+              </span>
             )}
           </div>
-          <div className="grid grid-cols-2 gap-1.5 px-1 pb-2 text-[11px]">
+          <div className="grid grid-cols-2 gap-1.5 px-0.5 text-[11px]">
             <button
               onClick={() => switchPerspective('superadmin')}
-              className={`px-2 py-1.5 rounded text-left transition-all font-medium truncate cursor-pointer ${
+              className={`px-2 py-1.5 rounded-lg text-left transition-all font-medium truncate cursor-pointer ${
                 effectiveRole === 'superadmin' && !perspective
-                  ? 'bg-amber-400 text-slate-950 font-semibold'
+                  ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
                   : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
             >
@@ -156,9 +191,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
             </button>
             <button
               onClick={() => switchPerspective('district_pastor')}
-              className={`px-2 py-1.5 rounded text-left transition-all font-medium truncate cursor-pointer ${
+              className={`px-2 py-1.5 rounded-lg text-left transition-all font-medium truncate cursor-pointer ${
                 perspective?.effectiveRole === 'district_pastor'
-                  ? 'bg-amber-400 text-slate-950 font-semibold'
+                  ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
                   : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
             >
@@ -166,9 +201,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
             </button>
             <button
               onClick={() => switchPerspective('district_clerk')}
-              className={`px-2 py-1.5 rounded text-left transition-all font-medium truncate cursor-pointer ${
+              className={`px-2 py-1.5 rounded-lg text-left transition-all font-medium truncate cursor-pointer ${
                 perspective?.effectiveRole === 'district_clerk'
-                  ? 'bg-amber-400 text-slate-950 font-semibold'
+                  ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
                   : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
             >
@@ -176,22 +211,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
             </button>
             <button
               onClick={() => switchPerspective('local_presiding_elder', 'loc-buoho-central')}
-              className={`px-2 py-1.5 rounded text-left transition-all font-medium truncate cursor-pointer ${
+              className={`px-2 py-1.5 rounded-lg text-left transition-all font-medium truncate cursor-pointer ${
                 perspective?.effectiveRole === 'local_presiding_elder'
-                  ? 'bg-amber-400 text-slate-950 font-semibold'
+                  ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
                   : 'bg-slate-800/60 text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
             >
-              Buoho Central
+              Presiding Elder
             </button>
           </div>
         </div>
       )}
 
       {/* Navigation Links */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        <div className="px-3 pb-2 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-          Primary Navigation
+      <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
+        <div className="px-3 pb-2 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">
+          Workspace Modules
         </div>
 
         {navItems.map((item) => {
@@ -200,21 +235,26 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
           return (
             <button
               key={item.id}
-              onClick={() => onSelectTab(item.id)}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-all group text-left cursor-pointer ${
+              onClick={() => handleItemClick(item.id)}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all group text-left cursor-pointer ${
                 isActive
-                  ? 'bg-gradient-to-r from-amber-400/20 to-amber-400/5 text-amber-300 border-l-3 border-[#D4AF37] pl-3'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                  ? 'bg-gradient-to-r from-amber-400/20 via-amber-400/10 to-transparent text-amber-300 border-l-3 border-[#F5BA13] shadow-xs'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
               }`}
             >
               <Icon
-                className={`w-4 h-4 shrink-0 transition-transform group-hover:scale-105 ${
-                  isActive ? 'text-amber-400' : 'text-slate-400 group-hover:text-slate-300'
+                className={`w-4 h-4 shrink-0 transition-transform group-hover:scale-110 ${
+                  isActive ? 'text-amber-400' : 'text-slate-400 group-hover:text-amber-400/80'
                 }`}
               />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate flex-1">{item.label}</span>
+              {item.badge && (
+                <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">
+                  {item.badge}
+                </span>
+              )}
               {item.highlight && (
-                <span className="ml-auto text-[9px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30">
+                <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30">
                   IT
                 </span>
               )}
@@ -223,21 +263,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
         })}
       </nav>
 
-      {/* User Information & Sign Out */}
-      <div className="p-3 border-t border-slate-800/80 bg-[#080E1F]">
-        <div className="flex items-center gap-3 px-2 py-2 rounded-lg bg-slate-900/60 border border-slate-800/50">
-          <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-amber-400 text-xs shrink-0">
-            {currentUser?.name
-              ? currentUser.name
-                  .split(' ')
-                  .map((n) => n[0])
-                  .slice(0, 2)
-                  .join('')
-              : 'U'}
-          </div>
+      {/* User Info & Logout Footer */}
+      <div className="p-3 border-t border-slate-800/80 bg-[#060A1B]">
+        <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-slate-900/70 border border-slate-800/80">
+          <PersonAvatar
+            photoUrl={currentUser?.avatar}
+            name={currentUser?.name || 'Officer'}
+            role={currentUser?.role}
+            size="sm"
+          />
           <div className="min-w-0 flex-1">
             <div className="text-xs font-bold text-white truncate">
-              {currentUser?.name || 'Authorized Officer'}
+              {currentUser?.name || 'Officer'}
             </div>
             <div className="text-[10px] text-slate-400 truncate">
               @{currentUser?.username || 'user'}
@@ -246,12 +283,36 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
           <button
             onClick={logout}
             title="Sign Out"
-            className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-md transition-colors cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
           </button>
         </div>
       </div>
-    </aside>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop / Large Screen Sidebar (lg and above) */}
+      <aside className="hidden lg:flex flex-col w-64 xl:w-72 shrink-0 min-h-screen sticky top-0 h-screen z-30">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile / Tablet Drawer Overlay (below lg) */}
+      {isOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex animate-fadeIn">
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs transition-opacity"
+            onClick={onClose}
+          />
+          {/* Sliding Drawer */}
+          <div className="relative w-72 max-w-[85vw] h-full z-10 shadow-2xl">
+            {sidebarContent}
+          </div>
+        </div>
+      )}
+    </>
   );
 };

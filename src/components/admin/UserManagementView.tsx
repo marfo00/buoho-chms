@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { Role, User } from '../../types/chms';
+import { PersonAvatar } from '../common/PersonAvatar';
 import {
   UserCog,
   Lock,
@@ -163,10 +164,99 @@ export const UserManagementView: React.FC = () => {
         </div>
       </div>
 
-      {/* Users Table */}
+      {/* Users Table & Mobile Cards */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        {/* Mobile Users Cards (sm:hidden) */}
+        <div className="block sm:hidden divide-y divide-slate-100">
+          {filteredUsers.length === 0 ? (
+            <div className="p-8 text-center text-slate-400 text-xs">
+              No user accounts found matching query.
+            </div>
+          ) : (
+            filteredUsers.map((user) => (
+              <div key={user.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <PersonAvatar
+                      photoUrl={user.avatar}
+                      name={user.name}
+                      role={user.role}
+                      size="md"
+                    />
+                    <div>
+                      <h4 className="font-bold text-slate-900 text-sm leading-tight">{user.name}</h4>
+                      <span className="font-mono text-xs text-slate-500">@{user.username}</span>
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      user.status === 'active'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border border-rose-200'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        user.status === 'active' ? 'bg-emerald-500' : 'bg-rose-500'
+                      }`}
+                    ></span>
+                    {user.status.toUpperCase()}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
+                  <span className="px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-800 text-[10px] capitalize">
+                    {user.role.replace(/_/g, ' ')}
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {user.jurisdictionLevel === 'global'
+                      ? 'Global Admin'
+                      : user.jurisdictionLevel === 'district'
+                      ? 'Buoho District'
+                      : user.assemblyName?.replace(' Assembly', '') || 'Local'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                  <span className="text-[10px] text-slate-400">Portal: {user.portalType.replace(/_/g, ' ')}</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleResetPassword(user)}
+                      className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>Reset</span>
+                    </button>
+                    <button
+                      onClick={() => handleToggleLock(user)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                        user.status === 'locked'
+                          ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                          : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                      }`}
+                    >
+                      {user.status === 'locked' ? (
+                        <>
+                          <Unlock className="w-3.5 h-3.5" />
+                          <span>Unlock</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Lock</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table View (hidden sm:block) */}
+        <div className="hidden sm:block overflow-x-auto">
+          <table className="w-full text-left text-xs min-w-[640px]">
             <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
               <tr>
                 <th className="px-5 py-3.5">User Identity &amp; Login</th>
@@ -181,8 +271,18 @@ export const UserManagementView: React.FC = () => {
               {filteredUsers.map((user) => (
                 <tr key={user.id} className="hover:bg-slate-50/60 transition-colors">
                   <td className="px-5 py-4">
-                    <div className="font-bold text-slate-900 text-sm">{user.name}</div>
-                    <div className="text-[11px] font-mono text-slate-500">@{user.username}</div>
+                    <div className="flex items-center gap-3">
+                      <PersonAvatar
+                        photoUrl={user.avatar}
+                        name={user.name}
+                        role={user.role}
+                        size="md"
+                      />
+                      <div>
+                        <div className="font-bold text-slate-900 text-sm leading-tight">{user.name}</div>
+                        <div className="text-[11px] font-mono text-slate-500 mt-0.5">@{user.username}</div>
+                      </div>
+                    </div>
                   </td>
 
                   <td className="px-5 py-4">

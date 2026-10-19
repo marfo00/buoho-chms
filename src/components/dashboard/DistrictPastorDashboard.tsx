@@ -53,21 +53,50 @@ export const DistrictPastorDashboard: React.FC<DashboardProps> = ({ onNavigate }
           <div className="flex flex-wrap gap-2.5">
             <button
               onClick={() => onNavigate('welfare')}
-              className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs transition-colors shadow-md flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-black rounded-xl text-xs transition-all shadow-md flex items-center gap-2 cursor-pointer ring-2 ring-amber-400/40 active:scale-98"
             >
-              <HeartHandshake className="w-4 h-4" />
+              <HeartHandshake className="w-4 h-4 text-slate-950" />
               <span>Officers Welfare ({welfareEvents.length})</span>
             </button>
             <button
               onClick={() => onNavigate('new_members')}
-              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl text-xs transition-colors border border-slate-700 flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 bg-slate-800/90 hover:bg-slate-700 text-white font-bold rounded-xl text-xs transition-colors border border-slate-700 flex items-center gap-2 cursor-pointer"
             >
-              <UserPlus className="w-4 h-4" />
+              <UserPlus className="w-4 h-4 text-amber-400" />
               <span>New Converts ({newConverts.length})</span>
             </button>
           </div>
         </div>
       </div>
+
+      {/* Officers Welfare Quick Banner for Pastor */}
+      {welfareEvents.length > 0 && (
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-amber-300/80 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-gradient-to-r from-amber-50/60 via-white to-amber-50/30">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-black shrink-0 shadow-xs">
+              <HeartHandshake className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="font-bold text-slate-900 text-sm">Active Officers Welfare Ledger</h3>
+                <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">
+                  WhatsApp Engine Ready
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Latest: <strong>{welfareEvents[0]?.title}</strong> — GH₵ {welfareEvents[0]?.calculatedTotal?.toLocaleString()} ({welfareEvents[0]?.contributions?.length} officer contributions reconciled)
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => onNavigate('welfare')}
+            className="px-3.5 py-2 bg-[#0B132B] hover:bg-slate-900 text-amber-400 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+          >
+            <span>Open Welfare Module</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Pastoral Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">

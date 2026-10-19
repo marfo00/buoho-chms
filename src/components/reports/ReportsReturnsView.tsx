@@ -144,8 +144,74 @@ export const ReportsReturnsView: React.FC = () => {
           <span className="text-xs text-slate-500">Authorized files available for instant download</span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        {/* Mobile Returns Card List (sm:hidden) */}
+        <div className="block sm:hidden divide-y divide-slate-100">
+          {returnsList.length === 0 ? (
+            <div className="p-8 text-center text-slate-400 text-xs">
+              No generated returns recorded yet. Click "Generate New Return" to compile one.
+            </div>
+          ) : (
+            returnsList.map((ret) => (
+              <div key={ret.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-mono text-[10px] text-amber-800 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200/60 inline-block mb-1">
+                      {ret.returnNumber}
+                    </span>
+                    <h4 className="font-bold text-slate-900 text-sm leading-snug">{ret.title}</h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{ret.returnType}</p>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                      ret.status === 'Approved'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-blue-50 text-blue-700 border border-blue-200'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>{ret.status}</span>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-100">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block uppercase font-bold">Scope</span>
+                    <span className="font-medium text-slate-800 truncate block">
+                      {ret.jurisdictionLevel === 'district' ? 'Buoho District' : ret.localAssemblyName}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block uppercase font-bold">Period</span>
+                    <span className="font-medium text-slate-800">{ret.period}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                  <span className="text-[11px] text-slate-500">By {ret.submittedBy}</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setSelectedReturn(ret)}
+                      className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      Preview
+                    </button>
+                    <button
+                      onClick={() => handleDownloadPDF(ret)}
+                      className="px-3 py-1.5 bg-[#0B132B] hover:bg-slate-900 text-amber-400 font-bold rounded-lg text-xs transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>PDF</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table View (hidden sm:block) */}
+        <div className="hidden sm:block overflow-x-auto">
+          <table className="w-full text-left text-xs min-w-[640px]">
             <thead className="bg-slate-50/60 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
               <tr>
                 <th className="px-5 py-3.5">Reference &amp; Title</th>

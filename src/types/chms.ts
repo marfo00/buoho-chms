@@ -120,6 +120,7 @@ export interface Member {
   waterBaptized: boolean;
   holyGhostBaptized: boolean;
   communicant: boolean;
+  photoUrl?: string;
   pastoralNotes?: string;
   lastVisited?: string;
   followUpNeeded?: boolean;

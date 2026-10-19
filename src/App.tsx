@@ -25,12 +25,21 @@ import { UserManagementView } from './components/admin/UserManagementView';
 import { AuditLogsView } from './components/admin/AuditLogsView';
 import { SystemSettingsView } from './components/admin/SystemSettingsView';
 
-import { ShieldAlert } from 'lucide-react';
+import {
+  ShieldAlert,
+  LayoutDashboard,
+  Users,
+  ShieldCheck,
+  HeartHandshake,
+  FileText,
+  Menu,
+} from 'lucide-react';
 
 const MainAppContent: React.FC = () => {
   const { currentUser, effectivePortal, effectiveRole, hasPermission } = useAuth();
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   if (!currentUser) {
     return <LoginView />;
@@ -59,6 +68,7 @@ const MainAppContent: React.FC = () => {
       return;
     }
     setCurrentTab(tab);
+    setMobileMenuOpen(false);
   };
 
   // Determine page title
@@ -98,10 +108,10 @@ const MainAppContent: React.FC = () => {
   const renderCurrentView = () => {
     if (!isAuthorizedTab(currentTab)) {
       return (
-        <div className="bg-white rounded-2xl p-12 border border-rose-200 text-center max-w-lg mx-auto mt-12 shadow-sm">
+        <div className="bg-white rounded-2xl p-8 sm:p-12 border border-rose-200 text-center max-w-lg mx-auto mt-8 sm:mt-12 shadow-sm">
           <ShieldAlert className="w-12 h-12 text-rose-600 mx-auto mb-3" />
           <h3 className="text-lg font-bold text-slate-900">Access Restricted</h3>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
             Your authenticated role and jurisdiction do not have authorization to view this administrative module.
           </p>
           <button
@@ -156,22 +166,106 @@ const MainAppContent: React.FC = () => {
     }
   };
 
+  const hasWelfareAccess =
+    effectiveRole === 'superadmin' ||
+    effectiveRole === 'district_pastor' ||
+    effectiveRole === 'district_clerk';
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col font-sans text-slate-800 antialiased selection:bg-amber-400 selection:text-slate-950">
+    <div className="min-h-screen bg-[#F4F6FB] flex flex-col font-sans text-slate-800 antialiased selection:bg-amber-400 selection:text-slate-950">
       <PerspectiveBanner />
-      <div className="flex-1 flex">
-        <Sidebar currentTab={currentTab} onSelectTab={handleSelectTab} />
-        <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex min-w-0">
+        <Sidebar
+          currentTab={currentTab}
+          onSelectTab={handleSelectTab}
+          isOpen={mobileMenuOpen}
+          onClose={() => setMobileMenuOpen(false)}
+        />
+        <div className="flex-1 flex flex-col min-w-0 min-h-screen">
           <Header
             title={getPageTitle()}
             subtitle="Buoho District • The Church of Pentecost"
             onSearch={setSearchQuery}
+            onToggleMobileMenu={() => setMobileMenuOpen(true)}
           />
-          <main className="flex-1 p-6 md:p-8 overflow-y-auto max-w-7xl w-full mx-auto">
+          <main className="flex-1 p-3.5 sm:p-6 md:p-8 pb-24 md:pb-8 overflow-y-auto max-w-7xl w-full mx-auto">
             {renderCurrentView()}
           </main>
         </div>
       </div>
+
+      {/* Mobile Bottom Navigation Bar (Handset & Phone UX with safe area) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-[#070D22]/95 backdrop-blur-lg border-t border-slate-800/80 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex items-center justify-around shadow-[0_-4px_20px_rgba(0,0,0,0.3)]">
+        <button
+          onClick={() => handleSelectTab('dashboard')}
+          className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
+            currentTab === 'dashboard'
+              ? 'text-amber-400 bg-amber-400/10 font-black'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <LayoutDashboard className="w-4 h-4" />
+          <span>Home</span>
+        </button>
+
+        <button
+          onClick={() => handleSelectTab('members')}
+          className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
+            currentTab === 'members'
+              ? 'text-amber-400 bg-amber-400/10 font-black'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Members</span>
+        </button>
+
+        <button
+          onClick={() => handleSelectTab('officers')}
+          className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
+            currentTab === 'officers'
+              ? 'text-amber-400 bg-amber-400/10 font-black'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4" />
+          <span>Officers</span>
+        </button>
+
+        {hasWelfareAccess ? (
+          <button
+            onClick={() => handleSelectTab('welfare')}
+            className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
+              currentTab === 'welfare'
+                ? 'text-amber-400 bg-amber-400/10 font-black'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <HeartHandshake className="w-4 h-4" />
+            <span>Welfare</span>
+          </button>
+        ) : (
+          <button
+            onClick={() => handleSelectTab('reports')}
+            className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
+              currentTab === 'reports'
+                ? 'text-amber-400 bg-amber-400/10 font-black'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+            <span>Returns</span>
+          </button>
+        )}
+
+        <button
+          onClick={() => setMobileMenuOpen(true)}
+          className="flex flex-col items-center gap-1 py-1 px-3 rounded-xl text-[10px] font-bold text-slate-400 hover:text-slate-200 transition-all cursor-pointer"
+        >
+          <Menu className="w-4 h-4" />
+          <span>More</span>
+        </button>
+      </nav>
     </div>
   );
 };

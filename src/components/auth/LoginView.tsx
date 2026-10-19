@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { Lock, User as UserIcon, ArrowRight, ShieldCheck, Cross, AlertCircle, Info } from 'lucide-react';
+import { ChurchLogo } from '../common/ChurchLogo';
+import { Lock, User as UserIcon, ArrowRight, AlertCircle, Info, Sparkles, CheckCircle2 } from 'lucide-react';
 
 export const LoginView: React.FC = () => {
   const { login } = useAuth();
@@ -8,7 +9,7 @@ export const LoginView: React.FC = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [showDemoAccounts, setShowDemoAccounts] = useState(false);
+  const [showAccounts, setShowAccounts] = useState(true);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,7 +26,7 @@ export const LoginView: React.FC = () => {
         setError(res.error || 'Invalid credentials');
       }
       setLoading(false);
-    }, 300);
+    }, 250);
   };
 
   const handleQuickFill = (u: string, p: string) => {
@@ -35,35 +36,39 @@ export const LoginView: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#080E1F] flex flex-col justify-center items-center p-4 relative overflow-hidden select-none">
+    <div className="min-h-screen bg-[#060B1E] flex flex-col justify-center items-center p-3.5 sm:p-6 relative overflow-hidden select-none">
       {/* Background ambient lighting */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
-      <div className="absolute bottom-10 right-10 w-80 h-80 bg-blue-600/10 rounded-full blur-3xl pointer-events-none"></div>
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-amber-500/10 rounded-full blur-[100px] pointer-events-none"></div>
+      <div className="absolute bottom-5 right-5 w-72 h-72 bg-blue-600/10 rounded-full blur-[90px] pointer-events-none"></div>
 
       {/* Main Login Card */}
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-100 relative z-10">
-        {/* Top Header with Church Identity */}
-        <div className="bg-[#0B132B] px-8 py-8 text-center border-b border-amber-500/30 relative">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-[#D4AF37] to-[#B38F20] flex items-center justify-center text-slate-950 font-black shadow-lg shadow-amber-500/20 mb-3">
-            <Cross className="w-7 h-7 text-slate-950" />
+      <div className="w-full max-w-md bg-white rounded-3xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.5)] overflow-hidden border border-slate-100/90 relative z-10 transition-all">
+        {/* Top Header with Official Church of Pentecost Identity */}
+        <div className="bg-gradient-to-b from-[#0A132C] to-[#070D22] px-6 py-7 sm:px-8 sm:py-8 text-center border-b border-amber-500/30 relative">
+          <div className="flex justify-center mb-3">
+            <div className="p-1.5 rounded-full bg-white/5 ring-4 ring-amber-400/20 shadow-xl">
+              <ChurchLogo size={68} />
+            </div>
           </div>
-          <h1 className="text-xl font-bold text-white tracking-tight">THE CHURCH OF PENTECOST</h1>
-          <p className="text-xs font-semibold text-amber-400 uppercase tracking-widest mt-0.5">
+          <h1 className="text-lg sm:text-xl font-extrabold text-white tracking-tight leading-snug">
+            THE CHURCH OF PENTECOST
+          </h1>
+          <p className="text-[11px] font-bold text-amber-400 uppercase tracking-widest mt-1">
             BUOHO DISTRICT CHMS
           </p>
         </div>
 
-        {/* Form Body: Simple, Production-ready */}
-        <div className="p-8">
+        {/* Form Body: Simple & Production-ready */}
+        <div className="p-6 sm:p-8">
           <div className="mb-6 text-center">
-            <h2 className="text-2xl font-bold text-slate-900 tracking-tight">WELCOME BACK</h2>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">WELCOME BACK</h2>
             <p className="text-xs text-slate-500 mt-1">
-              Enter your credentials to access your authorized workspace.
+              Sign in to your authorized administrative portal
             </p>
           </div>
 
           {error && (
-            <div className="mb-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2.5">
+            <div className="mb-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2.5 animate-fadeIn">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
               <span>{error}</span>
             </div>
@@ -71,7 +76,7 @@ export const LoginView: React.FC = () => {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5 uppercase tracking-wider">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
                 Username
               </label>
               <div className="relative">
@@ -81,7 +86,7 @@ export const LoginView: React.FC = () => {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="e.g. admin or pastor.appiah"
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-all"
+                  className="w-full pl-10 pr-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-all"
                   autoComplete="username"
                   required
                 />
@@ -89,7 +94,7 @@ export const LoginView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5 uppercase tracking-wider">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">
                 Password
               </label>
               <div className="relative">
@@ -99,7 +104,7 @@ export const LoginView: React.FC = () => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-all"
+                  className="w-full pl-10 pr-4 py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-all"
                   autoComplete="current-password"
                   required
                 />
@@ -109,7 +114,7 @@ export const LoginView: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 py-3 px-4 bg-[#0B132B] hover:bg-slate-900 text-amber-400 hover:text-amber-300 font-bold rounded-xl shadow-lg shadow-slate-950/20 text-sm flex items-center justify-center gap-2 transition-all cursor-pointer border border-amber-500/20 active:scale-[0.99]"
+              className="w-full mt-2 py-3 sm:py-3.5 px-4 bg-[#0A132C] hover:bg-slate-900 text-amber-400 hover:text-amber-300 font-extrabold rounded-xl shadow-lg shadow-slate-950/20 text-sm flex items-center justify-center gap-2 transition-all cursor-pointer border border-amber-500/30 active:scale-[0.99]"
             >
               {loading ? (
                 <div className="w-5 h-5 border-2 border-amber-400 border-t-transparent rounded-full animate-spin"></div>
@@ -122,69 +127,77 @@ export const LoginView: React.FC = () => {
             </button>
           </form>
 
-          {/* Quick-Fill Credentials Helper for Reviewer Testing */}
+          {/* Quick Credential Pre-fill for Testing the 4 Portals */}
           <div className="mt-6 pt-5 border-t border-slate-100 text-center">
             <button
               type="button"
-              onClick={() => setShowDemoAccounts(!showDemoAccounts)}
-              className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 font-medium transition-colors cursor-pointer"
+              onClick={() => setShowAccounts(!showAccounts)}
+              className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 font-semibold transition-colors cursor-pointer"
             >
               <Info className="w-3.5 h-3.5 text-amber-600" />
-              <span>{showDemoAccounts ? 'Hide Demo Logins' : 'Test with Pre-configured Accounts'}</span>
+              <span>{showAccounts ? 'Hide Quick-Fill Accounts' : 'Explore Portals (Quick Logins)'}</span>
             </button>
 
-            {showDemoAccounts && (
-              <div className="mt-3 p-3 bg-slate-50 border border-slate-200/80 rounded-xl text-left text-xs space-y-2 animate-fadeIn">
-                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                  Click to prefill credentials:
+            {showAccounts && (
+              <div className="mt-3.5 p-3 bg-slate-50 border border-slate-200/80 rounded-2xl text-left text-xs space-y-2 animate-fadeIn">
+                <div className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">
+                  Tap to sign into any portal:
                 </div>
                 <div className="grid grid-cols-1 gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleQuickFill('admin', 'admin123')}
-                    className="p-2 rounded-lg bg-white border border-slate-200 hover:border-amber-400 text-left hover:bg-amber-50/50 transition-colors cursor-pointer flex justify-between items-center"
+                    className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-purple-400 text-left hover:bg-purple-50/30 transition-all cursor-pointer flex justify-between items-center"
                   >
                     <div>
-                      <div className="font-semibold text-slate-800">admin <span className="text-[10px] text-purple-600 font-bold ml-1">SUPERADMIN</span></div>
+                      <div className="font-bold text-slate-800 text-xs">
+                        admin <span className="text-[10px] text-purple-700 font-extrabold ml-1 bg-purple-100/60 px-1.5 py-0.2 rounded">SUPERADMIN</span>
+                      </div>
                       <div className="text-[10px] text-slate-500">Rev. Dr. Emmanuel Mensah</div>
                     </div>
-                    <span className="text-[10px] text-slate-400 font-mono">Fill</span>
+                    <span className="text-[10px] text-purple-600 font-bold">Select</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleQuickFill('pastor.appiah', 'pastor123')}
-                    className="p-2 rounded-lg bg-white border border-slate-200 hover:border-amber-400 text-left hover:bg-amber-50/50 transition-colors cursor-pointer flex justify-between items-center"
+                    className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-amber-400 text-left hover:bg-amber-50/30 transition-all cursor-pointer flex justify-between items-center"
                   >
                     <div>
-                      <div className="font-semibold text-slate-800">pastor.appiah <span className="text-[10px] text-amber-700 font-bold ml-1">DISTRICT PASTOR</span></div>
+                      <div className="font-bold text-slate-800 text-xs">
+                        pastor.appiah <span className="text-[10px] text-amber-800 font-extrabold ml-1 bg-amber-100/60 px-1.5 py-0.2 rounded">DIST. PASTOR</span>
+                      </div>
                       <div className="text-[10px] text-slate-500">Ps. Thomas Appiah</div>
                     </div>
-                    <span className="text-[10px] text-slate-400 font-mono">Fill</span>
+                    <span className="text-[10px] text-amber-700 font-bold">Select</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleQuickFill('clerk.owusu', 'clerk123')}
-                    className="p-2 rounded-lg bg-white border border-slate-200 hover:border-amber-400 text-left hover:bg-amber-50/50 transition-colors cursor-pointer flex justify-between items-center"
+                    className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-blue-400 text-left hover:bg-blue-50/30 transition-all cursor-pointer flex justify-between items-center"
                   >
                     <div>
-                      <div className="font-semibold text-slate-800">clerk.owusu <span className="text-[10px] text-blue-700 font-bold ml-1">DISTRICT SECRETARIAT</span></div>
+                      <div className="font-bold text-slate-800 text-xs">
+                        clerk.owusu <span className="text-[10px] text-blue-800 font-extrabold ml-1 bg-blue-100/60 px-1.5 py-0.2 rounded">SECRETARIAT</span>
+                      </div>
                       <div className="text-[10px] text-slate-500">Bro. Daniel Owusu</div>
                     </div>
-                    <span className="text-[10px] text-slate-400 font-mono">Fill</span>
+                    <span className="text-[10px] text-blue-700 font-bold">Select</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleQuickFill('elder.mensah', 'elder123')}
-                    className="p-2 rounded-lg bg-white border border-slate-200 hover:border-amber-400 text-left hover:bg-amber-50/50 transition-colors cursor-pointer flex justify-between items-center"
+                    className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-emerald-400 text-left hover:bg-emerald-50/30 transition-all cursor-pointer flex justify-between items-center"
                   >
                     <div>
-                      <div className="font-semibold text-slate-800">elder.mensah <span className="text-[10px] text-emerald-700 font-bold ml-1">LOCAL PRESIDING ELDER</span></div>
+                      <div className="font-bold text-slate-800 text-xs">
+                        elder.mensah <span className="text-[10px] text-emerald-800 font-extrabold ml-1 bg-emerald-100/60 px-1.5 py-0.2 rounded">LOCAL PRESIDING ELDER</span>
+                      </div>
                       <div className="text-[10px] text-slate-500">Buoho Central Assembly</div>
                     </div>
-                    <span className="text-[10px] text-slate-400 font-mono">Fill</span>
+                    <span className="text-[10px] text-emerald-700 font-bold">Select</span>
                   </button>
                 </div>
               </div>
@@ -193,7 +206,7 @@ export const LoginView: React.FC = () => {
         </div>
       </div>
 
-      <div className="mt-8 text-center text-xs text-slate-500">
+      <div className="mt-6 text-center text-xs text-slate-500 font-medium">
         &copy; {new Date().getFullYear()} The Church of Pentecost — Buoho District Secretariat
       </div>
     </div>

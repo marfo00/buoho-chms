@@ -5,6 +5,7 @@ import { extractWelfareContributions, ExtractedWelfareResult } from '../../servi
 import { generateWelfareEventPDF } from '../../services/pdfGenerator';
 import { ChurchOfficer, WelfareContribution, WelfareEvent, WelfareEventType } from '../../types/chms';
 import { SAMPLE_WHATSAPP_TEXT } from '../../data/mockData';
+import { PersonAvatar } from '../common/PersonAvatar';
 import {
   HeartHandshake,
   Sparkles,
@@ -182,10 +183,10 @@ export const OfficersWelfareView: React.FC = () => {
         </div>
 
         {/* Tab Controls */}
-        <div className="bg-slate-100 p-1 rounded-xl flex text-xs font-semibold">
+        <div className="bg-slate-100 p-1 rounded-xl flex flex-wrap gap-1 text-xs font-semibold w-full md:w-auto">
           <button
             onClick={() => setActiveTab('events')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+            className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg transition-all text-center cursor-pointer ${
               activeTab === 'events' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -194,7 +195,7 @@ export const OfficersWelfareView: React.FC = () => {
           {canCreate && (
             <button
               onClick={() => setActiveTab('import')}
-              className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                 activeTab === 'import'
                   ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
                   : 'text-amber-800 hover:text-amber-900 font-bold'
@@ -206,11 +207,11 @@ export const OfficersWelfareView: React.FC = () => {
           )}
           <button
             onClick={() => setActiveTab('officer_history')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+            className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg transition-all text-center cursor-pointer ${
               activeTab === 'officer_history' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Officer Welfare Ledger
+            Officer Ledger
           </button>
         </div>
       </div>
@@ -356,45 +357,51 @@ export const OfficersWelfareView: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="border border-slate-200/80 rounded-xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
-                      <tr>
-                        <th className="px-4 py-3">#</th>
-                        <th className="px-4 py-3">Contributor Name</th>
-                        <th className="px-4 py-3">Directory Match</th>
-                        <th className="px-4 py-3">Amount (GH₵)</th>
-                        <th className="px-4 py-3">Payment Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {selectedEvent.contributions.map((c, idx) => (
-                        <tr key={c.id || idx} className="hover:bg-slate-50/60">
-                          <td className="px-4 py-3 text-slate-400 font-mono">{idx + 1}</td>
-                          <td className="px-4 py-3">
-                            <div className="font-bold text-slate-900">{c.contributorName}</div>
-                            {c.isJoint && (
-                              <span className="text-[9px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
-                                Joint Contribution
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3">
-                            {c.matchStatus === 'MATCHED' || c.matchStatus === 'JOINT' ? (
-                              <div className="flex items-center gap-1.5 text-emerald-700 font-medium text-[11px]">
-                                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                                <span>{c.matchedOfficerName}</span>
+                <div className="border border-slate-200/80 rounded-xl overflow-hidden bg-white">
+                  {/* Mobile Contributor Cards (sm:hidden) */}
+                  <div className="block sm:hidden divide-y divide-slate-100">
+                    {selectedEvent.contributions.map((c, idx) => {
+                      const matchedOfficer = officers.find(
+                        (o) => o.id === c.matchedOfficerId || o.fullName === c.matchedOfficerName
+                      );
+                      return (
+                        <div key={c.id || idx} className="p-3.5 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                              <PersonAvatar
+                                photoUrl={matchedOfficer?.photoUrl}
+                                name={c.matchedOfficerName || c.contributorName}
+                                role={matchedOfficer?.officerRole}
+                                size="sm"
+                              />
+                              <div>
+                                <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                                  <span>{c.contributorName}</span>
+                                </div>
+                                {c.isJoint && (
+                                  <span className="text-[9px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded mt-0.5 inline-block border border-blue-200">
+                                    Joint Contribution
+                                  </span>
+                                )}
                               </div>
+                            </div>
+                            <span className="font-mono font-black text-xs text-slate-900 shrink-0">
+                              GH₵ {c.amount.toFixed(2)}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between text-[11px] pt-1">
+                            {c.matchStatus === 'MATCHED' || c.matchStatus === 'JOINT' ? (
+                              <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                                <span className="truncate max-w-[150px]">{c.matchedOfficerName}</span>
+                              </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-slate-500 text-[11px] bg-slate-100 px-2 py-0.5 rounded">
-                                Unmatched / Member
+                              <span className="text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded text-[10px]">
+                                External Member
                               </span>
                             )}
-                          </td>
-                          <td className="px-4 py-3 font-mono font-bold text-slate-900">
-                            GH₵ {c.amount.toFixed(2)}
-                          </td>
-                          <td className="px-4 py-3">
+
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                 c.paymentStatus === 'Received & Verified'
@@ -404,11 +411,82 @@ export const OfficersWelfareView: React.FC = () => {
                             >
                               {c.paymentStatus}
                             </span>
-                          </td>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Table View (hidden sm:block) */}
+                  <div className="hidden sm:block overflow-x-auto">
+                    <table className="w-full text-left text-xs min-w-[560px]">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
+                        <tr>
+                          <th className="px-4 py-3">#</th>
+                          <th className="px-4 py-3">Contributor Name</th>
+                          <th className="px-4 py-3">Directory Match</th>
+                          <th className="px-4 py-3">Amount (GH₵)</th>
+                          <th className="px-4 py-3">Payment Status</th>
                         </tr>
-                      ))}
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {selectedEvent.contributions.map((c, idx) => {
+                          const matchedOfficer = officers.find(
+                            (o) => o.id === c.matchedOfficerId || o.fullName === c.matchedOfficerName
+                          );
+                          return (
+                            <tr key={c.id || idx} className="hover:bg-slate-50/60">
+                              <td className="px-4 py-3 text-slate-400 font-mono">{idx + 1}</td>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-2.5">
+                                  <PersonAvatar
+                                    photoUrl={matchedOfficer?.photoUrl}
+                                    name={c.matchedOfficerName || c.contributorName}
+                                    role={matchedOfficer?.officerRole}
+                                    size="sm"
+                                  />
+                                  <div>
+                                    <div className="font-bold text-slate-900">{c.contributorName}</div>
+                                    {c.isJoint && (
+                                      <span className="text-[9px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                                        Joint Contribution
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3">
+                                {c.matchStatus === 'MATCHED' || c.matchStatus === 'JOINT' ? (
+                                  <div className="flex items-center gap-1.5 text-emerald-700 font-medium text-[11px]">
+                                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                                    <span>{c.matchedOfficerName}</span>
+                                  </div>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-slate-500 text-[11px] bg-slate-100 px-2 py-0.5 rounded">
+                                    Unmatched / Member
+                                  </span>
+                                )}
+                              </td>
+                            <td className="px-4 py-3 font-mono font-bold text-slate-900">
+                              GH₵ {c.amount.toFixed(2)}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  c.paymentStatus === 'Received & Verified'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                }`}
+                              >
+                                {c.paymentStatus}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
-                  </table>
+                    </table>
+                  </div>
                 </div>
               </div>
 
@@ -588,70 +666,124 @@ MoMo: 0244123456"
                   </span>
                 </div>
 
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
-                      <tr>
-                        <th className="px-4 py-3">#</th>
-                        <th className="px-4 py-3">Raw Line / Contributor</th>
-                        <th className="px-4 py-3">Officer Directory Match</th>
-                        <th className="px-4 py-3">Amount</th>
-                        <th className="px-4 py-3">Payment State</th>
-                        <th className="px-4 py-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {extractedDraft.contributions.map((c, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50/60">
-                          <td className="px-4 py-3 text-slate-400 font-mono">{idx + 1}</td>
-                          <td className="px-4 py-3">
-                            <div className="font-bold text-slate-900">{c.contributorName}</div>
-                            <div className="text-[10px] text-slate-400 font-mono">{c.rawLine}</div>
-                          </td>
-                          <td className="px-4 py-3">
-                            {c.matchStatus === 'MATCHED' ? (
-                              <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded font-medium text-[11px]">
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                                <span>MATCHED: {c.matchedOfficerName}</span>
-                              </span>
-                            ) : c.matchStatus === 'JOINT' ? (
-                              <span className="inline-flex items-center gap-1 text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded font-medium text-[11px]">
-                                <span>JOINT: {c.contributorName}</span>
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded font-medium text-[11px]">
-                                <AlertTriangle className="w-3 h-3 text-amber-600" />
-                                <span>UNMATCHED — REVIEW REQUIRED</span>
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 font-mono font-bold text-slate-900">
+                <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                  {/* Mobile Draft Cards (sm:hidden) */}
+                  <div className="block sm:hidden divide-y divide-slate-100">
+                    {extractedDraft.contributions.map((c, idx) => (
+                      <div key={idx} className="p-3.5 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                              <span className="text-[10px] text-slate-400 font-mono">#{idx + 1}</span>
+                              <span>{c.contributorName}</span>
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-mono mt-0.5 truncate max-w-[220px]">
+                              {c.rawLine}
+                            </div>
+                          </div>
+                          <span className="font-mono font-black text-xs text-slate-900 shrink-0">
                             GH₵ {c.amount.toFixed(2)}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                c.paymentStatus === 'Received & Verified'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              {c.paymentStatus}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] pt-1">
+                          {c.matchStatus === 'MATCHED' ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold text-[10px]">
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                              <span className="truncate max-w-[130px]">{c.matchedOfficerName}</span>
                             </span>
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleDraftPayment(idx)}
-                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold cursor-pointer"
-                            >
-                              Toggle Payment
-                            </button>
-                          </td>
+                          ) : c.matchStatus === 'JOINT' ? (
+                            <span className="text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded font-semibold text-[10px]">
+                              Joint
+                            </span>
+                          ) : (
+                            <span className="text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded font-bold text-[10px]">
+                              Unmatched
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDraftPayment(idx)}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                              c.paymentStatus === 'Received & Verified'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}
+                          >
+                            {c.paymentStatus}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Draft Table (hidden sm:block) */}
+                  <div className="hidden sm:block overflow-x-auto">
+                    <table className="w-full text-left text-xs min-w-[580px]">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold">
+                        <tr>
+                          <th className="px-4 py-3">#</th>
+                          <th className="px-4 py-3">Raw Line / Contributor</th>
+                          <th className="px-4 py-3">Officer Directory Match</th>
+                          <th className="px-4 py-3">Amount</th>
+                          <th className="px-4 py-3">Payment State</th>
+                          <th className="px-4 py-3 text-right">Action</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {extractedDraft.contributions.map((c, idx) => (
+                          <tr key={idx} className="hover:bg-slate-50/60">
+                            <td className="px-4 py-3 text-slate-400 font-mono">{idx + 1}</td>
+                            <td className="px-4 py-3">
+                              <div className="font-bold text-slate-900">{c.contributorName}</div>
+                              <div className="text-[10px] text-slate-400 font-mono">{c.rawLine}</div>
+                            </td>
+                            <td className="px-4 py-3">
+                              {c.matchStatus === 'MATCHED' ? (
+                                <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded font-medium text-[11px]">
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                  <span>MATCHED: {c.matchedOfficerName}</span>
+                                </span>
+                              ) : c.matchStatus === 'JOINT' ? (
+                                <span className="inline-flex items-center gap-1 text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded font-medium text-[11px]">
+                                  <span>JOINT: {c.contributorName}</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded font-medium text-[11px]">
+                                  <AlertTriangle className="w-3 h-3 text-amber-600" />
+                                  <span>UNMATCHED — REVIEW REQUIRED</span>
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 font-mono font-bold text-slate-900">
+                              GH₵ {c.amount.toFixed(2)}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  c.paymentStatus === 'Received & Verified'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {c.paymentStatus}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleDraftPayment(idx)}
+                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold cursor-pointer"
+                              >
+                                Toggle Payment
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </div>

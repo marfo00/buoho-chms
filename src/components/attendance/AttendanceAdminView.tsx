@@ -152,10 +152,67 @@ export const AttendanceAdminView: React.FC = () => {
         </div>
       </div>
 
-      {/* Attendance Table */}
+      {/* Attendance Table & Mobile Cards */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+        {/* Mobile Attendance Cards (sm:hidden) */}
+        <div className="block sm:hidden divide-y divide-slate-100">
+          {filtered.length === 0 ? (
+            <div className="p-8 text-center text-slate-400 text-xs">
+              No service attendance records found matching filters.
+            </div>
+          ) : (
+            filtered.map((r) => (
+              <div key={r.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-sm leading-tight">{r.serviceType}</h4>
+                    <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
+                      <Calendar className="w-3 h-3 text-slate-400" />
+                      <span>{r.date}</span>
+                      <span>•</span>
+                      <span className="font-medium text-slate-700">{r.localAssemblyName}</span>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Total</span>
+                    <span className="font-mono font-black text-base text-slate-900">{r.total}</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5 text-center text-xs pt-1">
+                  <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <span className="text-[9px] text-slate-400 uppercase font-bold block">Men</span>
+                    <span className="font-mono font-bold text-slate-800">{r.adultMen}</span>
+                  </div>
+                  <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <span className="text-[9px] text-slate-400 uppercase font-bold block">Women</span>
+                    <span className="font-mono font-bold text-slate-800">{r.adultWomen}</span>
+                  </div>
+                  <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <span className="text-[9px] text-slate-400 uppercase font-bold block">Youth</span>
+                    <span className="font-mono font-bold text-slate-800">{r.youth}</span>
+                  </div>
+                  <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <span className="text-[9px] text-slate-400 uppercase font-bold block">Children</span>
+                    <span className="font-mono font-bold text-slate-800">{r.children}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[11px]">
+                  <span className="text-slate-400">Recorded by: {r.recordedBy}</span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Verified</span>
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table View (hidden sm:block) */}
+        <div className="hidden sm:block overflow-x-auto">
+          <table className="w-full text-left text-xs min-w-[640px]">
             <thead className="bg-slate-50/80 border-b border-slate-200/80 text-slate-500 uppercase tracking-wider font-semibold">
               <tr>
                 <th className="px-5 py-3.5">Service Type &amp; Date</th>
