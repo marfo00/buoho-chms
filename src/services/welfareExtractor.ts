@@ -1,6 +1,6 @@
-import { ChurchOfficer, WelfareContribution, WelfareEvent, WelfareEventType } from '../types/chms';
+import { ChurchOfficer, WelfareContribution, WelfareEventType } from '../types/chms';
 
-export interface ExtractedWelfareResult {
+export interface ExtractionResult {
   eventType: WelfareEventType;
   recipient: string;
   declaredTotal: number | null;
@@ -9,237 +9,233 @@ export interface ExtractedWelfareResult {
   difference: number;
   paymentInfo: string;
   contributions: WelfareContribution[];
-  rawText: string;
+  duplicateCount: number;
+  engineUsed: 'ai' | 'local-rules';
 }
 
-// Normalize names for fuzzy matching against officer directory
-function normalizeName(name: string): string {
-  return name
+const normalizeName = (s: string) =>
+  s
+    .replace(/\u0430/g, 'a')
     .toLowerCase()
-    .replace(/\b(ps|pastor|eld|elder|dns|deaconess|dcn|deacon|bro|brother|sis|sister|mrs|mr|dr|rev)\b\.?/gi, '')
-    .replace(/[^a-z0-9\s]/g, '')
-    .trim()
-    .replace(/\s+/g, ' ');
-}
+    .replace(/\b(ps|pastor|eld|elder|dcn|deacon|dns|deaconess|mrs|mr|bro|sis)\.?/g, '')
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
-// Find officer match in the church officer directory
-export function matchOfficer(
+export function matchOfficerByName(
   contributorName: string,
   officers: ChurchOfficer[]
-): {
-  matchedOfficer?: ChurchOfficer;
-  matchStatus: 'MATCHED' | 'JOINT' | 'UNMATCHED';
-} {
-  const isJoint = /\b(&|and)\b/i.test(contributorName);
-  const normalizedInput = normalizeName(contributorName);
-
-  if (!normalizedInput) {
-    return { matchStatus: isJoint ? 'JOINT' : 'UNMATCHED' };
+): { matchStatus: 'MATCHED' | 'JOINT' | 'UNMATCHED'; officer?: ChurchOfficer; isJoint: boolean } {
+  const isJoint = /\s(&|and|\+)\s/i.test(contributorName);
+  if (isJoint) {
+    return { matchStatus: 'JOINT', isJoint: true };
   }
 
-  // Exact or high-confidence match
-  for (const officer of officers) {
-    const normalizedOfficer = normalizeName(officer.fullName);
-    if (
-      normalizedOfficer === normalizedInput ||
-      normalizedInput.includes(normalizedOfficer) ||
-      normalizedOfficer.includes(normalizedInput)
-    ) {
-      return {
-        matchedOfficer: officer,
-        matchStatus: isJoint ? 'JOINT' : 'MATCHED',
-      };
-    }
+  const target = normalizeName(contributorName);
+  if (!target || target.length < 3) {
+    return { matchStatus: 'UNMATCHED', isJoint: false };
   }
 
-  // Check last name / first name tokens
-  const inputTokens = normalizedInput.split(' ').filter((t) => t.length > 2);
-  for (const officer of officers) {
-    const officerTokens = normalizeName(officer.fullName).split(' ').filter((t) => t.length > 2);
-    const commonTokens = inputTokens.filter((t) => officerTokens.includes(t));
-    if (commonTokens.length >= 2 || (officerTokens.length === 1 && commonTokens.length === 1)) {
-      return {
-        matchedOfficer: officer,
-        matchStatus: isJoint ? 'JOINT' : 'MATCHED',
-      };
-    }
+  // 1. Exact normalized match
+  const exact = officers.find((o) => normalizeName(o.fullName) === target);
+  if (exact) return { matchStatus: 'MATCHED', officer: exact, isJoint: false };
+
+  // 2. Token overlap (require all target tokens when >= 2 tokens)
+  const targetTokens = target.split(' ').filter((t) => t.length >= 2);
+  if (targetTokens.length >= 2) {
+    const tokenMatch = officers.find((o) => {
+      const oTokens = normalizeName(o.fullName).split(' ');
+      return targetTokens.every((t) => oTokens.includes(t));
+    });
+    if (tokenMatch) return { matchStatus: 'MATCHED', officer: tokenMatch, isJoint: false };
   }
 
-  return { matchStatus: isJoint ? 'JOINT' : 'UNMATCHED' };
+  // 3. Unique substring fallback (only if unambiguous single officer match)
+  const candidates = officers.filter((o) => {
+    const norm = normalizeName(o.fullName);
+    return norm.includes(target) || target.includes(norm);
+  });
+  if (candidates.length === 1) {
+    return { matchStatus: 'MATCHED', officer: candidates[0], isJoint: false };
+  }
+
+  return { matchStatus: 'UNMATCHED', isJoint: false };
 }
 
-// Local smart parser for WhatsApp welfare messages
-export function parseWhatsAppLocally(
-  text: string,
+function detectEventType(text: string): WelfareEventType {
+  const lower = text.toLowerCase();
+  if (lower.includes('retire')) return 'Retirement';
+  if (lower.includes('bereave')) return 'Bereavement';
+  if (lower.includes('funeral') || lower.includes('burial')) return 'Funeral';
+  if (lower.includes('wedding') || lower.includes('marriage')) return 'Wedding';
+  if (lower.includes('medical') || lower.includes('hospital') || lower.includes('sick')) return 'Medical Support';
+  if (lower.includes('emergency')) return 'Emergency Support';
+  if (lower.includes('appreciation') || lower.includes('farewell')) return 'Appreciation';
+  if (lower.includes('birthday')) return 'Birthday';
+  if (lower.includes('transfer')) return 'Transfer';
+  return 'Other';
+}
+
+export function extractWelfareLocally(
+  rawText: string,
+  eventId: string,
   officers: ChurchOfficer[]
-): ExtractedWelfareResult {
-  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-
-  // 1. Detect event type
-  let eventType: WelfareEventType = 'Other';
-  const textUpper = text.toUpperCase();
-  if (textUpper.includes('RETIREMENT')) eventType = 'Retirement';
-  else if (textUpper.includes('BEREAVEMENT')) eventType = 'Bereavement';
-  else if (textUpper.includes('WEDDING')) eventType = 'Wedding';
-  else if (textUpper.includes('MEDICAL')) eventType = 'Medical Support';
-  else if (textUpper.includes('EMERGENCY')) eventType = 'Emergency Support';
-  else if (textUpper.includes('APPRECIATION')) eventType = 'Appreciation';
-  else if (textUpper.includes('BIRTHDAY')) eventType = 'Birthday';
-  else if (textUpper.includes('FUNERAL')) eventType = 'Funeral';
-  else if (textUpper.includes('TRANSFER')) eventType = 'Transfer';
-
-  // 2. Detect recipient
+): ExtractionResult {
+  const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   let recipient = '';
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (/^recipient[:\s]*/i.test(line)) {
-      recipient = line.replace(/^recipient[:\s]*/i, '').trim();
-      if (!recipient && i + 1 < lines.length) {
-        recipient = lines[i + 1].trim();
-      }
-      break;
-    }
-  }
-
-  // 3. Detect declared total
   let declaredTotal: number | null = null;
-  const totalMatch = text.match(/total[:\s]*(?:gh[c₵]?\.?)?\s*([0-9,]+(?:\.[0-9]{2})?)/i);
-  if (totalMatch && totalMatch[1]) {
-    declaredTotal = parseFloat(totalMatch[1].replace(/,/g, ''));
-  }
-
-  // 4. Detect payment info
   let paymentInfo = '';
-  const momoMatch = text.match(/(?:momo|mobile\s*money|contact|number)[:\s]*([0-9\s-]+)/i);
-  const nameMatch = text.match(/(?:name|account)[:\s]*([^\n]+)/i);
-  if (momoMatch) {
-    paymentInfo = `MoMo: ${momoMatch[1].trim()}`;
-    if (nameMatch) {
-      paymentInfo += ` - ${nameMatch[1].trim()}`;
-    }
-  }
-
-  // 5. Extract contributions line by line
   const contributions: WelfareContribution[] = [];
-  const contributionLineRegex = /^(?:[0-9]+[.)\s]+)?(.+?)(?:[-—–=:]+|(?:(?:gh[c₵]?\.?)\s*))(?:\s*gh[c₵]?\.?\s*)?([0-9,]+(?:\.[0-9]{2})?)\s*$/i;
 
   for (const line of lines) {
-    // Skip headers and metadata lines
-    if (
-      /^officers welfare/i.test(line) ||
-      /^recipient/i.test(line) ||
-      /^contributions/i.test(line) ||
-      /^total/i.test(line) ||
-      /^momo/i.test(line) ||
-      /^name:/i.test(line) ||
-      line.toLowerCase() === recipient.toLowerCase()
-    ) {
+    // Check declared total (NEVER invent if missing)
+    const totalMatch = line.match(/^(?:declared\s+)?total\s*[:=-]?\s*(?:gh[₵¢]|ghs|cedis|\$|£|€)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+    if (totalMatch) {
+      declaredTotal = parseFloat(totalMatch[1].replace(/,/g, ''));
       continue;
     }
 
-    const match = line.match(contributionLineRegex);
-    if (match) {
-      const rawName = match[1].trim().replace(/^[0-9]+[.)\s]*/, '');
-      const rawAmount = parseFloat(match[2].replace(/,/g, ''));
+    // Check payment info
+    if (/(momo|mobile money|account|bank|pay to|merchant)/i.test(line)) {
+      paymentInfo = line.replace(/^(payment|pay|momo)\s*[:=-]?\s*/i, '').trim() || line;
+      continue;
+    }
 
-      if (rawName && !isNaN(rawAmount) && rawAmount > 0) {
-        const isJoint = /\b(&|and)\b/i.test(rawName);
-        const { matchedOfficer, matchStatus } = matchOfficer(rawName, officers);
+    // Check recipient / event line
+    const eventMatch = line.match(/^(?:event|for|in honor of|in honour of|recipient)\s*[:=-]\s*(.+)/i);
+    if (eventMatch) {
+      recipient = eventMatch[1].trim();
+      continue;
+    }
 
+    // Parse contribution lines (e.g. "1. Eld. Evans Kusi Worae - 100" or "Dcn. Paul - GH₵50")
+    const entryMatch = line.match(/^(?:\d+[.)]\s*)?(.+?)\s*[-–:=]+\s*(?:gh[₵¢]|ghs|\$|£|€)?\s*([\d,]+(?:\.\d{1,2})?)(?:\s*(?:cedis|ghs|paid|received))?$/i);
+    if (entryMatch) {
+      const contributorName = entryMatch[1].replace(/^[-•*]\s*/, '').trim();
+      const amount = parseFloat(entryMatch[2].replace(/,/g, ''));
+      if (contributorName && !Number.isNaN(amount) && amount > 0 && !/^(total|sum|balance)/i.test(contributorName)) {
+        const match = matchOfficerByName(contributorName, officers);
         contributions.push({
-          id: `wc-extract-${Date.now()}-${contributions.length}`,
-          welfareEventId: '',
+          id: `wc-${Math.random().toString(36).slice(2, 10)}`,
+          welfareEventId: eventId,
           rawLine: line,
-          contributorName: rawName,
-          matchedOfficerId: matchedOfficer?.id,
-          matchedOfficerName: matchedOfficer?.fullName,
-          matchedLocalAssembly: matchedOfficer?.localAssemblyName,
-          matchStatus,
-          amount: rawAmount,
-          isJoint,
+          contributorName,
+          matchedOfficerId: match.officer?.id,
+          matchedOfficerName: match.officer?.fullName,
+          matchedLocalAssembly: match.officer?.localAssemblyName,
+          matchStatus: match.matchStatus,
+          amount,
+          isJoint: match.isJoint,
           paymentStatus: 'Declared',
-          notes: isJoint ? 'Joint contribution recorded as single entry' : undefined,
         });
       }
     }
   }
 
-  // Calculate sum of extracted rows
-  const calculatedTotal = contributions.reduce((sum, c) => sum + c.amount, 0);
-  const reconciled = declaredTotal !== null ? Math.abs(calculatedTotal - declaredTotal) < 0.01 : false;
-  const difference = declaredTotal !== null ? calculatedTotal - declaredTotal : 0;
+  return finalizeExtraction(
+    detectEventType(rawText),
+    recipient,
+    declaredTotal,
+    paymentInfo,
+    contributions,
+    'local-rules'
+  );
+}
+
+function finalizeExtraction(
+  eventType: WelfareEventType,
+  recipient: string,
+  declaredTotal: number | null,
+  paymentInfo: string,
+  contributions: WelfareContribution[],
+  engineUsed: 'ai' | 'local-rules'
+): ExtractionResult {
+  // Flag potential duplicates without deleting them
+  const seen = new Map<string, number>();
+  let duplicateCount = 0;
+  const annotated = contributions.map((c) => {
+    const key = `${normalizeName(c.contributorName)}:${c.amount}`;
+    const count = (seen.get(key) || 0) + 1;
+    seen.set(key, count);
+    if (count > 1) {
+      duplicateCount += 1;
+      return { ...c, isDuplicateWarning: true };
+    }
+    return { ...c, isDuplicateWarning: false };
+  });
+
+  const calculatedTotal = annotated.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+  const difference = declaredTotal !== null ? Number((calculatedTotal - declaredTotal).toFixed(2)) : 0;
+  const reconciled = declaredTotal !== null && Math.abs(difference) < 0.01;
 
   return {
     eventType,
-    recipient: recipient || 'General Welfare Beneficiary',
+    recipient,
     declaredTotal,
     calculatedTotal,
     reconciled,
     difference,
-    paymentInfo: paymentInfo || 'District MoMo Account',
-    contributions,
-    rawText: text,
+    paymentInfo,
+    contributions: annotated,
+    duplicateCount,
+    engineUsed,
   };
 }
 
-// Master extraction function that tries Gemini API via proxy and falls back gracefully
-export async function extractWelfareContributions(
-  text: string,
+export async function extractWelfareMessage(
+  rawText: string,
+  eventId: string,
   officers: ChurchOfficer[]
-): Promise<ExtractedWelfareResult> {
+): Promise<ExtractionResult> {
   try {
     const res = await fetch('/api/extract-welfare', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text: rawText }),
     });
-
     if (res.ok) {
       const json = await res.json();
-      if (json.success && json.data) {
-        const d = json.data;
-        const contributions: WelfareContribution[] = (d.contributions || []).map(
-          (c: any, idx: number) => {
-            const { matchedOfficer, matchStatus } = matchOfficer(c.contributorName, officers);
+      if (json.success && json.data && Array.isArray(json.data.contributions)) {
+        const mapped: WelfareContribution[] = json.data.contributions.map(
+          (item: { rawLine?: string; contributorName?: string; amount?: number; isJoint?: boolean; notes?: string }) => {
+            const name = String(item.contributorName || '').trim();
+            const match = matchOfficerByName(name, officers);
+            const isJoint = Boolean(item.isJoint) || match.isJoint;
             return {
-              id: `wc-gemini-${Date.now()}-${idx}`,
-              welfareEventId: '',
-              rawLine: c.rawLine || `${c.contributorName} — ${c.amount}`,
-              contributorName: c.contributorName,
-              matchedOfficerId: matchedOfficer?.id,
-              matchedOfficerName: matchedOfficer?.fullName,
-              matchedLocalAssembly: matchedOfficer?.localAssemblyName,
-              matchStatus: c.isJoint ? 'JOINT' : matchStatus,
-              amount: Number(c.amount) || 0,
-              isJoint: Boolean(c.isJoint),
+              id: `wc-${Math.random().toString(36).slice(2, 10)}`,
+              welfareEventId: eventId,
+              rawLine: String(item.rawLine || name),
+              contributorName: name,
+              matchedOfficerId: isJoint ? undefined : match.officer?.id,
+              matchedOfficerName: isJoint ? undefined : match.officer?.fullName,
+              matchedLocalAssembly: isJoint ? undefined : match.officer?.localAssemblyName,
+              matchStatus: isJoint ? 'JOINT' : match.matchStatus,
+              amount: Number(item.amount || 0),
+              isJoint,
               paymentStatus: 'Declared',
-              notes: c.notes || (c.isJoint ? 'Joint pastoral contribution' : undefined),
+              notes: item.notes,
             };
           }
         );
 
-        const calculatedTotal = contributions.reduce((sum, c) => sum + c.amount, 0);
-        const declaredTotal = typeof d.declaredTotal === 'number' ? d.declaredTotal : null;
-        const reconciled = declaredTotal !== null ? Math.abs(calculatedTotal - declaredTotal) < 0.01 : false;
-        const difference = declaredTotal !== null ? calculatedTotal - declaredTotal : 0;
+        const declaredRaw = json.data.declaredTotal;
+        const declaredTotal =
+          declaredRaw !== null && declaredRaw !== undefined && !Number.isNaN(Number(declaredRaw))
+            ? Number(declaredRaw)
+            : null;
 
-        return {
-          eventType: d.eventType || 'Other',
-          recipient: d.recipient || 'Officer Welfare Recipient',
+        return finalizeExtraction(
+          (json.data.eventType as WelfareEventType) || detectEventType(rawText),
+          String(json.data.recipient || ''),
           declaredTotal,
-          calculatedTotal,
-          reconciled,
-          difference,
-          paymentInfo: d.paymentInfo || 'District MoMo Account',
-          contributions,
-          rawText: text,
-        };
+          String(json.data.paymentInfo || ''),
+          mapped,
+          'ai'
+        );
       }
     }
-  } catch (e) {
-    console.info('Backend extraction unavailable, using built-in rule parser:', e);
+  } catch {
+    // Fall back to deterministic local rules
   }
-
-  // Graceful fallback to regex parser
-  return parseWhatsAppLocally(text, officers);
+  return extractWelfareLocally(rawText, eventId, officers);
 }

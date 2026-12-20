@@ -1,0 +1,2037 @@
+# BUOHO DISTRICT CHMS — GLOBAL-GRADE TRANSFORMATION & FEATURE EXPANSION
+
+## MASTER IMPLEMENTATION DIRECTIVE
+
+You are continuing development of an existing application, NOT creating a new application.
+
+**GitHub repository:** `marfo00/buoho-chms`
+
+An extensive technical audit of the previously built application is attached. Treat that audit as your baseline technical reference.
+
+The existing application already contains substantial functionality, including:
+
+- Four operational portals.
+- Member directory.
+- New Members.
+- Church Officers Directory.
+- Local Assemblies.
+- Attendance.
+- Officers Welfare with WhatsApp AI extraction.
+- Reports and Returns.
+- User Management.
+- Audit Logs.
+- PDF generation.
+- Supabase integration attempts.
+- Responsive navigation and dashboards.
+
+I mistakenly deleted the original Google AI Studio workspace, but the GitHub repository and its source code are available.
+
+**Reconnect to the existing GitHub repository and continue from the existing implementation. Do not start a new project or recreate functionality that already exists and works.**
+
+This is an architectural correction, feature expansion, data integrity improvement and complete visual refinement.
+
+The ambition is to build a professional, scalable, secure, mobile-first Church Management System that can serve a district today and expand across areas, regions, national headquarters and international church operations in the future.
+
+The immediate operational priority is that I am beginning house-to-house member data collection. The system must be useful for that exercise immediately.
+
+---
+
+# PART 1 — NON-NEGOTIABLE IMPLEMENTATION RULES
+
+## 1. Inspect before modifying
+
+Study the attached audit and inspect the actual GitHub codebase.
+
+Inspect:
+
+- Existing architecture.
+- Existing React components.
+- Existing Express server.
+- Existing API endpoints.
+- Existing Supabase schema.
+- Existing authentication.
+- Existing roles and permissions.
+- Existing data models.
+- Existing dashboards.
+- Existing PDF services.
+- Existing welfare extraction.
+- Existing member and officer records.
+- Existing responsive implementation.
+
+The audited technology stack is:
+
+- React 19
+- TypeScript
+- Vite 8
+- Tailwind CSS v4
+- Express 4
+- Supabase
+- Gemini API
+- jsPDF
+- jspdf-autotable
+
+Do not replace this stack unnecessarily.
+
+Keep the application architecture consistent with the existing repository unless a specific technical limitation makes a change necessary.
+
+Do not introduce Next.js simply because it is a popular framework.
+
+Do not introduce unnecessary dependencies.
+
+## 2. Protect existing data
+
+This is extremely important.
+
+The audit identified that:
+
+- `storageService.ts` relies heavily on localStorage.
+- Initial assembly data can overwrite existing local data.
+- Supabase synchronization is incomplete.
+- Some Supabase writes fail silently.
+- Existing mock data contains contradictory assembly references.
+- Some welfare contributions are incorrectly linked to officers.
+- Some officer details are fabricated.
+- Existing reports contain hardcoded financial and attendance values.
+
+Before changing anything:
+
+1. Inspect the existing data.
+2. Identify which data is real, generated, fabricated or unverified.
+3. Preserve existing real source records.
+4. Create a safe backup/export strategy.
+5. Create database migrations rather than destructive schema replacement.
+6. Never silently overwrite existing records.
+7. Never automatically convert fabricated information into verified information.
+
+Do not treat the 135 officer records as automatically verified merely because they are already in the repository.
+
+Preserve their source information, but flag uncertain fields for verification.
+
+Remove fake stock photographs, invented emails, invented ordination dates and fabricated contact details from official records unless subsequently verified.
+
+Do not invent real members, real officers, financial transactions or church statistics.
+
+Use clear labels for:
+
+- Verified
+- Unverified
+- Pending verification
+- Imported
+- Incomplete
+- Archived
+
+The system must distinguish real data from sample/demo data.
+
+## 3. No fake functionality
+
+Every button must work.
+
+Every form must save.
+
+Every filter must filter.
+
+Every report must use actual database records.
+
+Every PDF must be a valid downloadable document.
+
+Every user action must respect permissions.
+
+Never use a success toast to pretend that an operation succeeded when the database operation failed.
+
+Provide proper loading, success, validation and error states.
+
+---
+
+# PART 2 — FINAL ORGANIZATIONAL ARCHITECTURE
+
+Maintain exactly FOUR operational portal types:
+
+1. Superadmin
+2. District Pastor
+3. District Secretariat / Clerk
+4. Local Assembly
+
+The Local Assembly portal is shared by the Local Presiding Elder and Local Secretary.
+
+Do not create separate portals for:
+
+- Finance and Welfare Officer
+- Attendance Officer
+- Local Secretary
+- other standalone operational roles
+
+Their responsibilities should be assigned through granular permissions within the four portals.
+
+## Organizational hierarchy
+
+Design the data architecture to support:
+
+National Headquarters
+→ Area
+→ District
+→ Local Assembly
+→ Household
+→ Individual Member
+
+The immediate deployment is Buoho District, Suame Area, Ghana.
+
+However, do not hardcode the entire application around Buoho District.
+
+A future district must be able to use the same platform without rewriting its architecture.
+
+Each record should have the appropriate organizational ownership and jurisdiction.
+
+## Superadmin
+
+Full administrative control.
+
+- National/district organizational management.
+- District and assembly management.
+- User account management.
+- Role and permission administration.
+- System configuration.
+- Global reporting.
+- Audit administration.
+- All authorized modules.
+
+## District Pastor
+
+Pastoral and district oversight.
+
+- District dashboard.
+- Members.
+- New Members.
+- Officers.
+- Local Assemblies.
+- District visitation oversight.
+- Reports and returns.
+- Authorized attendance and finance review.
+- Pastoral care.
+
+## District Secretariat / Clerk
+
+District-wide administration and compilation.
+
+- Member records.
+- New Member records.
+- Officer directory.
+- Local assembly information.
+- District visitation administration where authorized.
+- Data compilation.
+- Returns.
+- Minutes and documents.
+- Administrative reporting.
+- Submission validation.
+
+## Local Assembly
+
+Shared portal for Presiding Elder and Local Secretary.
+
+- Local dashboard.
+- Household and member registration.
+- Members.
+- New Members.
+- Officers where authorized.
+- Attendance.
+- Visitation.
+- Local church data.
+- Finance and tithe records where authorized.
+- Minutes and documents.
+- Local reports.
+- District returns.
+
+Every user must only see information within their authorized jurisdiction.
+
+Enforce security at navigation, route, API and database levels.
+
+Superadmin alone retains global system administration, audit administration and perspective switching.
+
+---
+
+# PART 3 — THE NEW VISUAL IDENTITY
+
+This is a major priority.
+
+I do not like the current visual design enough. The existing layout, spacing, card density, composition and breathing room need a significant improvement.
+
+Do not merely change the colours.
+
+I want a complete visual refinement while retaining the existing CHMS identity and functional components.
+
+## 1. Design inspiration: PENSA-KNUST / PENSA-Usted
+
+Study the PENSA-KNUST application and use it as inspiration for:
+
+- Mobile-first experience.
+- Simple and intuitive navigation.
+- Clean content presentation.
+- Strong information hierarchy.
+- Beautiful use of whitespace.
+- Easy-to-understand sections.
+- Accessible features.
+- Modern fellowship/community application experience.
+- Consistent navigation.
+- Excellent user experience on mobile devices.
+
+Use the PENSA-Usted design direction as an additional reference for:
+
+- Restrained editorial layouts.
+- Clear typography.
+- Thoughtful use of colour.
+- Consistent spacing.
+- Attractive navigation.
+- Simple but sophisticated components.
+- Strong visual hierarchy.
+
+Do not copy either application's screens.
+
+Translate their strongest design principles into a professional enterprise church administration platform.
+
+## 2. Church of Pentecost brand identity
+
+Use the official Church of Pentecost visual identity as the foundation.
+
+The recognizable brand colours include:
+
+- Blue
+- Yellow
+- White
+- Red as a supporting symbolic colour.
+
+Create one centralized design system.
+
+Do not continue using eight slightly different navy shades and multiple inconsistent gold shades throughout the application.
+
+Establish design tokens for:
+
+- Primary blue.
+- Deep blue.
+- Secondary blue.
+- Church gold/yellow.
+- White.
+- Neutral backgrounds.
+- Text.
+- Borders.
+- Success.
+- Warning.
+- Error.
+- Information.
+
+Use the uploaded official Church logo as the reference for extracting the most appropriate colour shades.
+
+The logo must be configurable and used consistently across:
+
+- Login.
+- Sidebar.
+- Dashboard.
+- Documents.
+- PDF reports.
+- Print layouts.
+- Mobile navigation.
+
+Do not distort the logo or recreate it inaccurately.
+
+Do not use excessive gradients, gold backgrounds or decorative colours everywhere.
+
+The interface should be elegant, confident, modern and institutionally appropriate.
+
+## 3. Layout and spacing
+
+Reconsider the entire visual composition.
+
+I want:
+
+- More breathing room.
+- Better content width.
+- Balanced margins.
+- Consistent spacing.
+- Fewer unnecessary nested cards.
+- Better alignment.
+- More refined page headers.
+- Attractive data tables.
+- Excellent typography.
+- Well-designed forms.
+- Intuitive filters.
+- Better use of white space.
+- Proper visual separation between sections.
+
+Do not place everything inside a card.
+
+Use cards when they communicate meaningful information.
+
+Avoid excessive rounded containers nested inside other rounded containers.
+
+Make dashboards feel editorial and thoughtfully composed rather than crowded with metric cards.
+
+## 4. Typography
+
+Use a consistent professional type system.
+
+Avoid extremely small labels and microcopy.
+
+Improve readability on mobile devices.
+
+Establish clear differences between:
+
+- Page titles.
+- Section headings.
+- Body text.
+- Metadata.
+- Table headings.
+- Numbers.
+- Status labels.
+
+## 5. Responsive design
+
+The application must be excellent on:
+
+- Desktop.
+- Laptop.
+- Tablet.
+- Android smartphones.
+- iPhones.
+
+Fix the tablet breakpoint problems identified in the audit.
+
+The sidebar, mobile navigation, search and modal behavior must work consistently.
+
+The house-to-house registration experience must be designed primarily for smartphones.
+
+## 6. Overall design objective
+
+The result should feel like a combination of:
+
+A premium institutional administration platform
++
+A beautiful modern mobile application
++
+A well-organized church information ecosystem.
+
+It must not look like a generic admin dashboard.
+
+---
+
+# PART 4 — HOUSEHOLD AND MEMBER MANAGEMENT SYSTEM
+
+THIS IS THE MOST URGENT NEW FEATURE.
+
+I am beginning physical house-to-house member data collection.
+
+Build a proper household-based membership management system.
+
+Do not treat members as isolated database entries.
+
+The system should understand families, households, relationships and the local assembly they belong to.
+
+## 1. Household registration
+
+Create a dedicated Household Management capability.
+
+Each household should have:
+
+- Unique household ID.
+- Household/family name where applicable.
+- Head of household.
+- Household contact person.
+- Primary phone number.
+- Alternative phone number.
+- Residential address.
+- Digital address where available.
+- Community/town.
+- Landmark/directions.
+- Local assembly.
+- District.
+- GPS latitude.
+- GPS longitude.
+- GPS accuracy.
+- Location capture date.
+- Household photograph where appropriate.
+- Registration date.
+- Registered by.
+- Verification status.
+- Household notes.
+
+Support households containing one or multiple members.
+
+A household must be linked to its individual member records.
+
+## 2. Individual member registration
+
+Each member must have a comprehensive profile.
+
+### Identity
+
+- Full name.
+- Other names.
+- Photograph.
+- Date of birth.
+- Age calculated from date of birth.
+- Gender.
+- Marital status.
+- Nationality where applicable.
+
+### Contact
+
+- Phone number.
+- Alternative phone.
+- Email where available.
+- Residential address.
+- Digital address where available.
+- Community/town.
+- GPS location through the household record where applicable.
+
+### Church information
+
+- Local assembly.
+- Membership category.
+- Member status.
+- Date joined.
+- Whether the person is a new convert.
+- Conversion date where known.
+- Previous church where applicable.
+- Transfer-in status.
+- Transfer-out status.
+- Baptism status.
+- Water baptism date where known.
+- Holy Spirit baptism status where recorded.
+- Communion status where applicable.
+- Ministry/department.
+- Auxiliary affiliation.
+
+### Personal and family information
+
+- Occupation.
+- Employment status.
+- Marital status.
+- Spouse.
+- Children.
+- Emergency contact.
+- Next of kin.
+- Special notes.
+
+### Education and occupation
+
+Capture relevant information such as:
+
+- Educational level.
+- Occupation.
+- Employer/business where voluntarily provided.
+- Skills or professional background where useful for ministry engagement.
+
+Make sensitive or optional information clearly distinguishable from mandatory registration fields.
+
+Do not force users to supply information they do not have.
+
+## 3. Household relationships
+
+This is essential.
+
+A member may belong to a household containing:
+
+- Father.
+- Mother.
+- Husband.
+- Wife.
+- Son.
+- Daughter.
+- Guardian.
+- Dependent.
+- Other relative.
+
+Create proper relationship records.
+
+Example:
+
+HOUSEHOLD: THE APPIAH FAMILY
+
+Head:
+Mr. John Appiah
+
+Members:
+
+1. Mr. John Appiah — Father
+2. Mrs. Mary Appiah — Wife
+3. Daniel Appiah — Son
+4. Esther Appiah — Daughter
+
+Each person has an individual member profile.
+
+From John's profile, I should be able to see his household.
+
+From Mary's profile, I should be able to see her household.
+
+From either parent's profile, I should be able to see the children and their individual details.
+
+Do not duplicate the same children as unrelated records.
+
+Support multiple households and guardianship arrangements where necessary.
+
+## 4. New converts and membership movements
+
+Provide clear classifications:
+
+- New Convert.
+- Transferred In.
+- Transferred Out.
+- Existing/Full Member.
+- Other configured membership categories.
+
+Age classification should include:
+
+- Adult.
+- Teen.
+- Child.
+
+Do not confuse age category with membership status.
+
+They are separate attributes.
+
+## 5. Member photographs
+
+Allow authorized users to:
+
+- Take a photograph using a phone camera.
+- Upload an existing photograph.
+- Preview the photograph.
+- Replace a photograph where authorized.
+
+Optimize image sizes before uploading.
+
+Use Supabase Storage or an appropriate secure storage solution.
+
+Do not store large image files directly in database text fields.
+
+Make photographs optional.
+
+## 6. Fast house-to-house registration
+
+Create a specialized workflow:
+
+START HOUSEHOLD REGISTRATION
+→ CAPTURE HOUSEHOLD LOCATION
+→ ADD HOUSEHOLD HEAD
+→ ADD OTHER FAMILY MEMBERS
+→ COMPLETE INDIVIDUAL PROFILES
+→ REVIEW
+→ SAVE HOUSEHOLD
+→ CONTINUE TO NEXT HOUSEHOLD.
+
+It must be possible to add several household members without repeatedly reopening the registration process.
+
+Use a clean step-by-step form.
+
+Support draft saving.
+
+Support incomplete records.
+
+Allow the enumerator to continue where they stopped.
+
+Provide a clear registration progress indicator.
+
+## 7. Mobile-first offline collection
+
+House-to-house collection may take place where mobile data is weak or unavailable.
+
+Implement a robust offline-first collection workflow.
+
+Use an appropriate local persistence mechanism such as IndexedDB.
+
+Requirements:
+
+- Save household drafts locally.
+- Save member drafts locally.
+- Allow users to continue registration offline.
+- Queue pending changes.
+- Synchronize when connectivity returns.
+- Show pending synchronization status.
+- Prevent accidental duplicate submissions.
+- Handle synchronization failures.
+- Detect conflicting edits.
+- Allow authorized conflict resolution.
+
+Clearly identify:
+
+- Saved locally.
+- Pending synchronization.
+- Synced successfully.
+- Synchronization failed.
+
+Never show a record as synchronized when it is not.
+
+---
+
+# PART 5 — GPS AND LOCATION MANAGEMENT
+
+Create location-aware functionality for household registration and visitation.
+
+## 1. GPS capture
+
+When registering or visiting a household, provide:
+
+CAPTURE CURRENT LOCATION.
+
+With the user's explicit action and browser/device permission:
+
+- Request geolocation.
+- Capture latitude.
+- Capture longitude.
+- Capture accuracy.
+- Capture date/time.
+- Link the location to the household or visit record.
+
+Show the location on a map when mapping is available.
+
+Allow an authorized user to correct a location manually.
+
+Do not continuously track anyone.
+
+Do not silently collect location.
+
+Make it clear when GPS information is being captured.
+
+## 2. Household mapping
+
+Provide an interactive household map.
+
+Authorized users should be able to:
+
+- View registered households.
+- See household locations.
+- Filter by local assembly.
+- Search for a household.
+- View household details.
+- See visitation history.
+- Identify households that need follow-up.
+
+Use meaningful map markers.
+
+The map should be useful for planning actual physical visits.
+
+## 3. Location privacy
+
+Household GPS coordinates are sensitive personal information.
+
+Implement:
+
+- Permission-based access.
+- Secure storage.
+- Access logging where appropriate.
+- Clear collection purpose.
+- Consent and notice where required.
+- Restricted visibility of exact household coordinates.
+
+Do not expose household coordinates to users who do not need them.
+
+Do not make household location publicly accessible.
+
+---
+
+# PART 6 — DISTRICT VISITATION MANAGEMENT SYSTEM (DVMS)
+
+Build a dedicated module:
+
+DISTRICT VISITATION MANAGEMENT SYSTEM.
+
+This must be a proper operational system, not simply a notes field attached to members.
+
+Its purpose is to organize, assign, record, monitor and evaluate visitation across the district.
+
+## 1. Visitation dashboard
+
+Show:
+
+- Total households.
+- Total households registered.
+- Total households visited.
+- Households not yet visited.
+- Total completed visits.
+- Scheduled visits.
+- Pending visits.
+- Follow-up required.
+- Overdue visits.
+- Visits by local assembly.
+- Visits by visitation team.
+- Visitation activity over time.
+
+All figures must come from real records.
+
+## 2. Visit planning
+
+Allow authorized users to create a visitation plan.
+
+Each visit should include:
+
+- Visit reference.
+- Household.
+- Members to be visited.
+- Local assembly.
+- Assigned visitation team.
+- Assigned leader.
+- Visit purpose.
+- Planned date.
+- Planned time.
+- Priority.
+- Status.
+
+Possible statuses:
+
+- Planned.
+- Assigned.
+- In Progress.
+- Completed.
+- Rescheduled.
+- Not Reached.
+- Follow-up Required.
+- Cancelled.
+
+## 3. Visit execution
+
+During a visit, an authorized user should be able to:
+
+- Open household details.
+- See directions and GPS location.
+- Start a visit.
+- Record arrival.
+- Capture location with permission.
+- Record visit notes.
+- Record people present.
+- Record members absent.
+- Capture pastoral observations.
+- Identify follow-up needs.
+- Schedule another visit.
+- Complete the visit.
+
+Allow authorized photo attachments where appropriate.
+
+## 4. Follow-up management
+
+Build a proper follow-up system.
+
+A follow-up record should have:
+
+- Member/household.
+- Reason.
+- Priority.
+- Assigned person.
+- Due date.
+- Status.
+- Previous visit reference.
+- Notes.
+- Resolution.
+- Completion date.
+
+Examples:
+
+- New convert follow-up.
+- Sick member.
+- Bereavement.
+- New member integration.
+- Absent member.
+- Family support.
+- Baptism follow-up.
+- Transfer-in follow-up.
+- General pastoral care.
+
+Show outstanding follow-ups and overdue tasks.
+
+## 5. Visitation reports
+
+Generate reports by:
+
+- Local assembly.
+- District.
+- Date range.
+- Visitation team.
+- Assigned leader.
+- Visit type.
+- Status.
+- Follow-up category.
+
+Support printable and downloadable PDF reports.
+
+## 6. Organizational permissions
+
+Local users should manage authorized local visitation.
+
+District Secretariat should coordinate and compile district visitation records.
+
+District Pastor should oversee visitation and pastoral follow-up.
+
+Superadmin should have system-wide administrative access.
+
+---
+
+# PART 7 — ATTENDANCE MANAGEMENT SYSTEM
+
+Expand the existing Attendance module.
+
+Attendance must support both service-level totals and individual member attendance.
+
+## 1. Attendance sessions
+
+Support configured church gatherings such as:
+
+- Sunday Divine Service.
+- Midweek Teaching.
+- Prayer and Fasting.
+- Bible Study / Cell.
+- Communion.
+- Special Revival.
+- Other configured events.
+
+Each attendance session should include:
+
+- Session ID.
+- Date.
+- Service type.
+- Local assembly.
+- Recorded by.
+- Submission status.
+- Verification status.
+- Notes.
+
+## 2. Individual attendance marking
+
+Allow an authorized person to mark individual members as:
+
+- Present.
+- Absent.
+- Excused.
+- Visitor.
+- Other configured statuses.
+
+Support efficient roster marking.
+
+Allow search by member name.
+
+Allow household/group-based assistance where appropriate.
+
+Provide fast bulk actions.
+
+Do not force a user to open each member profile separately to mark attendance.
+
+## 3. Attendance totals
+
+Automatically calculate:
+
+- Men.
+- Women.
+- Adults.
+- Teens.
+- Children.
+- Visitors.
+- Total attendance.
+
+Avoid double-counting members.
+
+Distinguish visitors from registered members.
+
+Support both individual-level and aggregate-count records where the operational workflow requires them.
+
+## 4. Attendance history
+
+From a member profile, show:
+
+- Attendance history.
+- Services attended.
+- Last attended service.
+- Attendance frequency.
+- Recent absences.
+- Attendance trends.
+
+From the district dashboard, show attendance trends by local assembly.
+
+All calculations must use actual attendance records.
+
+Remove fabricated attendance figures and hardcoded verification badges.
+
+## 5. Member data access during attendance
+
+An authorized attendance officer should be able to open a member's profile from the attendance roster.
+
+The profile should show the relevant information:
+
+- Name.
+- Photograph.
+- Household.
+- Address.
+- Phone number.
+- Local assembly.
+- New convert status.
+- Baptism status.
+- Occupation.
+- Marital status.
+- Children/household details.
+- Relevant pastoral follow-up indicators.
+
+Respect role permissions and privacy.
+
+Do not expose unnecessary sensitive information to every person marking attendance.
+
+---
+
+# PART 8 — CHURCH DATA AND ADMINISTRATIVE RECORDS
+
+Create a coherent CHURCH DATA module.
+
+This is the central place for managing important organizational information.
+
+It must not become another duplicate member or officer database.
+
+It should connect to the existing source-of-truth records.
+
+## 1. District information
+
+Maintain:
+
+- District name.
+- Area.
+- District headquarters.
+- Address.
+- Contact information.
+- District leadership.
+- Establishment information where verified.
+- District logo/branding.
+- Official documents.
+
+## 2. Local assembly information
+
+Maintain:
+
+- Local assembly name.
+- District.
+- Community.
+- Address.
+- GPS location where available.
+- Contact information.
+- Presiding Elder.
+- Local Secretary.
+- Current officers.
+- Membership statistics.
+- Established date where verified.
+- Assembly status.
+- Church facility details.
+
+Allow authorized users to create and update assembly information.
+
+## 3. Ministries and auxiliary groups
+
+Create a Ministry Management module.
+
+Support configurable ministries and departments such as:
+
+- PEMEM.
+- Women's Ministry / Women's Fellowship as applicable to the church's official structure.
+- Youth.
+- Children.
+- Other officially recognized ministries.
+
+Do not assume that every local assembly has every ministry.
+
+Each ministry should support:
+
+- Ministry name.
+- Description.
+- Local assembly.
+- Leadership.
+- Members.
+- Officer assignments.
+- Activities.
+- Meetings.
+- Reports.
+- Documents.
+- Historical records.
+
+Provide district-wide ministry views and local-level management.
+
+Avoid duplicating individual member profiles.
+
+Ministry membership should reference the central member database.
+
+---
+
+# PART 9 — FINANCE AND TITHE MANAGEMENT
+
+Build a proper church finance management system.
+
+Do not treat financial records as ordinary member notes.
+
+Financial data must be secure and auditable.
+
+## 1. Financial categories
+
+Support configurable categories such as:
+
+- Divine Service Offering.
+- Tithes.
+- Thanksgiving.
+- Building Fund.
+- Welfare.
+- Missions.
+- Special Contributions.
+- Other authorized categories.
+
+## 2. Financial transactions
+
+Each transaction should contain:
+
+- Transaction reference.
+- Date.
+- Local assembly.
+- Financial category.
+- Amount.
+- Currency.
+- Payment method.
+- Received by.
+- Recorded by.
+- Supporting document/receipt where applicable.
+- Description.
+- Verification status.
+- Verification details.
+
+## 3. Tithe management
+
+Provide a dedicated tithe workflow.
+
+Where the member's identity is known and voluntarily associated with the transaction, allow a tithe record to reference that member.
+
+Support:
+
+- Tithe period.
+- Amount.
+- Date.
+- Local assembly.
+- Payment method.
+- Reference.
+- Recording status.
+- Verification status.
+
+Do not force anonymous or aggregate offerings into individual member profiles.
+
+Financial records must not expose individual giving information to unauthorized users.
+
+## 4. Financial reporting
+
+Generate:
+
+- Weekly financial reports.
+- Monthly financial reports.
+- Quarterly reports.
+- Annual reports.
+- Local assembly summaries.
+- District consolidated reports.
+- Category breakdowns.
+- Tithe summaries.
+- Income and expenditure reports.
+- Outstanding verification reports.
+
+Use real transactions.
+
+Never hardcode financial totals.
+
+## 5. Financial audit sheets
+
+Provide structured audit sheets that can be:
+
+- Previewed.
+- Printed.
+- Downloaded as PDF.
+- Exported as spreadsheet where appropriate.
+
+Support financial verification and audit history.
+
+Do not allow normal users to edit audited or locked records without an authorized correction process.
+
+---
+
+# PART 10 — MINUTES, DOCUMENTS AND TEMPLATES
+
+Create a Document and Records Management System.
+
+The church needs a reliable way to keep official records.
+
+## 1. Minutes management
+
+Support recording minutes for:
+
+- District meetings.
+- Local assembly meetings.
+- Ministry meetings.
+- Committee meetings.
+- Other configured meetings.
+
+Each minutes record should include:
+
+- Meeting title.
+- Meeting type.
+- Date.
+- Venue.
+- Jurisdiction.
+- Attendees.
+- Chairperson.
+- Secretary.
+- Agenda.
+- Discussion.
+- Decisions.
+- Action items.
+- Responsible persons.
+- Due dates.
+- Attachments.
+- Approval status.
+
+Support both an online structured editor and document upload.
+
+## 2. File uploads
+
+Allow authorized users to upload:
+
+- PDF.
+- DOCX.
+- XLSX.
+- Images.
+- Other approved file types.
+
+Use secure file storage.
+
+Store file metadata in the database.
+
+Provide preview where supported.
+
+Do not store file contents directly in database text fields.
+
+## 3. Reports and audit documents
+
+Create a repository for:
+
+- Financial reports.
+- Financial audit sheets.
+- Attendance reports.
+- Membership returns.
+- District returns.
+- Visitation reports.
+- Ministry reports.
+- Official correspondence.
+- Minutes.
+- Other administrative records.
+
+Documents must be organized by:
+
+- Document category.
+- Date.
+- Reporting period.
+- Local assembly.
+- District.
+- Author.
+- Approval status.
+
+## 4. Reusable report templates
+
+Create a Report Template Library.
+
+Users with appropriate permissions should be able to:
+
+- Select an existing template.
+- Preview it.
+- Fill in required information.
+- Generate a report.
+- Save the completed report.
+- Export PDF.
+- Print.
+
+Templates should include configurable fields and reusable document layouts.
+
+Do not hardcode one reporting format for every document.
+
+Allow Superadmin to manage official templates and authorized users to use them.
+
+## 5. Professional PDF generation
+
+Improve the existing jsPDF implementation.
+
+All generated PDFs should consistently contain:
+
+- Official Church logo.
+- Church name.
+- District/local assembly.
+- Document title.
+- Reporting period.
+- Generation date.
+- Prepared by where appropriate.
+- Tables and totals.
+- Signature/approval areas where applicable.
+- Page numbers.
+- Appropriate headers and footers.
+
+Do not falsely label a document Verified, Audited, Approved or Reconciled unless the underlying record actually has that status.
+
+---
+
+# PART 11 — EXISTING OFFICERS WELFARE MODULE
+
+Preserve and improve the existing WhatsApp AI extraction workflow.
+
+The current implementation already has:
+
+- Gemini extraction.
+- Regex fallback.
+- Fuzzy officer matching.
+- Reconciliation calculations.
+- Draft review.
+- Payment status.
+- Verification/locking.
+- PDF export.
+
+Improve its missing functionality:
+
+- Edit extracted contributor names.
+- Edit contribution amounts.
+- Manually match unmatched contributors.
+- Edit event title.
+- Edit event type.
+- Edit recipient.
+- Handle missing declared totals correctly.
+- Detect duplicates.
+- Correct officer references.
+- Preserve original WhatsApp messages.
+- Preserve contribution source lines.
+- Distinguish declared contributions from verified/received payments.
+
+Do not automatically replace a missing declared total with the calculated total.
+
+Do not automatically split joint contributions.
+
+AI extraction must remain subject to human review before official import.
+
+Keep this module integrated with the wider Church Officers Directory and financial controls without treating it as the same thing as general church finance.
+
+---
+
+# PART 12 — DATA ARCHITECTURE AND SUPABASE
+
+The audit identified serious persistence problems.
+
+Fix them.
+
+## 1. Supabase must become the reliable source of truth
+
+Do not continue operating as a localStorage-backed application with pretend cloud synchronization.
+
+Use Supabase for persistent organizational records.
+
+Use local storage/IndexedDB only where appropriate for:
+
+- Temporary drafts.
+- Offline registration.
+- Pending synchronization.
+- UI preferences.
+
+## 2. Review and complete database schema
+
+Build a properly normalized relational schema.
+
+Include appropriate tables for:
+
+- system_users
+- roles
+- permissions
+- role_permissions
+- districts
+- areas
+- local_assemblies
+- households
+- household_members
+- members
+- member_movements
+- member_photos or secure storage references
+- church_officers
+- officer_assignments
+- ministries
+- ministry_members
+- attendance_sessions
+- attendance_entries
+- attendance_records where appropriate
+- visitation_plans
+- visitation_assignments
+- visitation_records
+- follow_up_tasks
+- finance_categories
+- financial_transactions
+- tithe_records
+- welfare_events
+- welfare_contributions
+- meetings
+- meeting_attendees
+- minutes_records
+- documents
+- document_templates
+- reports
+- report_returns
+- audit_logs
+
+These are logical entities. Reuse compatible existing tables where possible instead of creating unnecessary duplicates.
+
+Create appropriate relationships, indexes, constraints and timestamps.
+
+## 3. Security and RLS
+
+Fix the Supabase RLS issues identified in the audit.
+
+Create proper policies for:
+
+- SELECT.
+- INSERT.
+- UPDATE.
+- DELETE.
+
+Policies must reflect the four portal types and jurisdiction.
+
+A local assembly user must not access another local's records.
+
+A district user must not access another district.
+
+Only authorized users should access financial and personal information.
+
+Do not rely on frontend authorization.
+
+## 4. Authentication
+
+The current audit confirms that passwords are ignored.
+
+This must be corrected.
+
+Implement genuine authentication.
+
+Use Supabase Auth or a secure compatible authentication approach.
+
+Never store plain-text passwords.
+
+Never accept any non-empty password as valid.
+
+Remove demo login credentials from production.
+
+The login interface should only contain:
+
+WELCOME BACK
+
+Username
+
+Password
+
+SIGN IN
+
+The system must automatically determine the portal from the authenticated account.
+
+No role selection.
+
+## 5. User accounts vs Church Officers
+
+Keep system login accounts separate from actual church officer records.
+
+A church officer may have no CHMS account.
+
+A system user may not be a church officer.
+
+Do not use one table as a substitute for the other.
+
+## 6. Audit logging
+
+Log sensitive actions such as:
+
+- Member creation and edits.
+- Household creation and edits.
+- Officer transfers.
+- Officer edits.
+- Attendance verification.
+- Financial transactions.
+- Financial verification.
+- Welfare verification.
+- Document approval.
+- User creation.
+- Permission changes.
+- Data exports.
+- Administrative changes.
+
+Capture the authenticated actor.
+
+Do not silently omit logs because an actor parameter was not passed.
+
+## 7. Database migrations
+
+Make changes through controlled SQL migrations.
+
+Do not delete or reset the database.
+
+Provide safe migration steps and rollback considerations.
+
+Test RLS using different role accounts.
+
+---
+
+# PART 13 — DASHBOARDS AND NAVIGATION
+
+Create a role-specific experience.
+
+Do not display every module to every portal.
+
+## Superadmin dashboard
+
+Show:
+
+- Total districts.
+- Total local assemblies.
+- Total members.
+- Total households.
+- Total officers.
+- Attendance overview.
+- Finance overview.
+- Visitation overview.
+- System activity.
+- Data completeness.
+- Pending administrative tasks.
+
+## District Pastor dashboard
+
+Show:
+
+- District membership.
+- Household coverage.
+- New converts.
+- New members.
+- Officers.
+- Attendance trends.
+- Visitation progress.
+- Follow-up requirements.
+- Local assembly summaries.
+- Relevant reports.
+
+## District Secretariat dashboard
+
+Show:
+
+- Local submissions.
+- Outstanding returns.
+- Incomplete member records.
+- Household registration progress.
+- District visitation records.
+- Ministry submissions.
+- Financial report submissions.
+- Minutes/document records awaiting processing.
+
+## Local Assembly dashboard
+
+Show:
+
+- Total members.
+- Total households.
+- New members.
+- Attendance.
+- Current officers.
+- Visitation progress.
+- Follow-up tasks.
+- Ministry information.
+- Finance summaries where authorized.
+- Pending returns.
+
+Every dashboard must use actual records from its jurisdiction.
+
+Do not use fabricated demo values.
+
+## Navigation
+
+Use a role-aware navigation system.
+
+Organize it clearly around:
+
+- Overview.
+- People.
+- Church Structure.
+- Attendance.
+- Visitation.
+- Church Operations.
+- Finance.
+- Welfare.
+- Documents and Reports.
+- Administration.
+
+Only show modules appropriate to the user's permissions.
+
+Do not show System, Audit Logs or global Settings in normal portals.
+
+---
+
+# PART 14 — GLOBAL-GRADE DESIGN AND SCALABILITY
+
+Build with the assumption that this platform could eventually serve thousands of local assemblies and millions of records.
+
+Do not optimize only for the current 135 officers or small sample member list.
+
+Implement:
+
+- Server-side pagination where appropriate.
+- Efficient database queries.
+- Search and filtering.
+- Indexed lookup fields.
+- Lazy loading.
+- Image optimization.
+- File storage.
+- Secure authentication.
+- Role-aware caching.
+- Offline synchronization.
+- Error recovery.
+- Database constraints.
+- Auditability.
+
+Avoid rendering thousands of records into one DOM table.
+
+## International readiness
+
+Although the initial deployment is Ghana-based, support:
+
+- Configurable currency.
+- Configurable date format.
+- Configurable time zone.
+- Country.
+- Region/state.
+- District/county.
+- City/community.
+- International phone numbers.
+- Localized address fields.
+
+Default the current Buoho deployment to Ghana and GH₵.
+
+Do not hardcode Ghana-specific assumptions into every database table or workflow.
+
+---
+
+# PART 15 — THE IMMEDIATE HOUSE-TO-HOUSE COLLECTION MODE
+
+This must be treated as a first-class feature, not a minor form.
+
+Create a simplified mobile-first experience called:
+
+HOUSEHOLD DATA COLLECTION
+
+The experience should be accessible to authorized enumerators.
+
+The main screen should show:
+
+- Local assembly.
+- Enumerator name.
+- Registration progress.
+- Total households recorded.
+- Total individuals recorded.
+- Draft records.
+- Records pending synchronization.
+- Records successfully synchronized.
+
+Prominent actions:
+
+1. REGISTER NEW HOUSEHOLD.
+2. CONTINUE DRAFT.
+3. VIEW MY RECENT RECORDS.
+4. VIEW COLLECTION PROGRESS.
+
+## Collection flow
+
+STEP 1 — HOUSEHOLD LOCATION
+
+- Select local assembly.
+- Enter community.
+- Enter residential address.
+- Enter digital address if available.
+- Capture GPS with permission.
+- Enter landmark/directions.
+
+STEP 2 — HOUSEHOLD HEAD
+
+- Full name.
+- Photograph where available.
+- Phone.
+- Date of birth.
+- Gender.
+- Occupation.
+- Marital status.
+- Church membership status.
+
+STEP 3 — OTHER HOUSEHOLD MEMBERS
+
+Allow repeated addition of household members.
+
+For each person capture the relevant identity, relationship, contact, church and family details.
+
+STEP 4 — CHURCH INFORMATION
+
+- Local assembly.
+- New convert status.
+- Baptism status.
+- Membership category.
+- Ministry affiliation.
+- Other relevant details.
+
+STEP 5 — REVIEW
+
+Display the complete household and member information.
+
+Allow corrections before submission.
+
+STEP 6 — SAVE
+
+Save locally when offline.
+
+Synchronize to Supabase when online.
+
+Show the correct synchronization status.
+
+## Important operational requirements
+
+- Make registration fast.
+- Minimize unnecessary clicks.
+- Use mobile-friendly inputs.
+- Use sensible defaults without inventing information.
+- Allow unknown fields.
+- Allow saving incomplete records.
+- Prevent duplicates.
+- Support adding several children quickly.
+- Make the interface easy for a non-technical church officer to use.
+
+Do not make the enumerator navigate through the full administrative dashboard to register a household.
+
+---
+
+# PART 16 — REMOVE THE AUDITED DEFECTS
+
+Explicitly resolve the important defects identified in the attached audit.
+
+### Authentication
+
+- Passwords currently ignored.
+- Demo credentials exposed.
+- Fake password reset.
+- User JSON stored as the full authentication session.
+
+Replace with secure authentication.
+
+### Data persistence
+
+- Stop unconditional assembly overwrites.
+- Complete Supabase synchronization.
+- Complete database writes.
+- Handle update/delete operations.
+- Handle welfare contribution persistence.
+- Do not ignore database errors.
+
+### Data integrity
+
+- Resolve the old five-assembly versus thirteen-assembly contradiction.
+- Preserve the correct thirteen-assembly structure where verified.
+- Resolve orphaned assembly IDs.
+- Correct broken welfare officer references.
+- Reconcile welfare arithmetic.
+- Flag suspect officer gender/role entries.
+- Flag malformed Ghanaian phone numbers.
+- Correct the Cyrillic character in the officer name.
+- Remove fabricated officer contact information.
+- Remove fabricated officer dates.
+- Remove fabricated stock photos.
+- Resolve presiding elder inconsistencies.
+- Remove hardcoded statistics.
+
+Do not automatically guess the correct replacement value for a suspect record.
+
+Mark it for verification.
+
+### Attendance
+
+- Remove hardcoded Verified badges.
+- Implement genuine verification status.
+- Remove fake data assumptions.
+- Correct missing youth totals where applicable.
+
+### Reports
+
+- Remove hardcoded finance totals.
+- Remove fabricated attendance averages.
+- Remove fixed signatories.
+- Remove hardcoded reporting periods.
+- Use actual records and actual approval states.
+
+### User management
+
+- Implement real password reset.
+- Implement account status changes.
+- Protect account administration.
+- Separate system users from church officers.
+
+### Existing UI defects
+
+- Fix broken tablet navigation.
+- Fix tablet search.
+- Either properly wire global search or remove it until functional.
+- Add assembly selection to Superadmin perspective switching.
+- Fix the incorrect hardcoded logo ribbon.
+- Fix modal stacking and background scroll.
+- Add a React Error Boundary.
+- Improve accessibility and button labels.
+
+---
+
+# PART 17 — IMPLEMENTATION SEQUENCE
+
+Do not attempt a careless one-pass rewrite.
+
+Work in the following order while keeping the application usable.
+
+## Stage 1 — Repository recovery and safety
+
+- Connect GitHub.
+- Inspect source.
+- Confirm current branch.
+- Preserve existing functionality.
+- Identify real versus fabricated data.
+- Create a safe backup plan.
+- Document existing defects.
+
+## Stage 2 — Architecture and persistence
+
+- Correct data models.
+- Fix Supabase.
+- Create migrations.
+- Implement proper RLS.
+- Implement real authentication.
+- Correct roles and permissions.
+- Fix jurisdiction enforcement.
+
+## Stage 3 — Visual redesign
+
+- Study PENSA-KNUST and PENSA-Usted design references.
+- Establish Church of Pentecost design tokens.
+- Refine typography.
+- Improve spacing.
+- Improve dashboards.
+- Improve tables and forms.
+- Improve responsive navigation.
+- Integrate the uploaded official logo when supplied.
+
+## Stage 4 — Household and member management
+
+- Household database.
+- Household registration.
+- Individual profiles.
+- Family relationships.
+- Member photographs.
+- GPS capture.
+- Offline collection.
+- Synchronization.
+- Data verification.
+
+## Stage 5 — District Visitation Management System
+
+- Visitation planning.
+- Team assignment.
+- Visit execution.
+- GPS mapping.
+- Follow-up.
+- Reports.
+
+## Stage 6 — Attendance
+
+- Attendance sessions.
+- Individual attendance.
+- Aggregate attendance.
+- Attendance history.
+- Verification.
+- Member profile integration.
+
+## Stage 7 — Church data and ministries
+
+- District records.
+- Local assembly records.
+- Ministry records.
+- Ministry membership.
+- Ministry leadership.
+- Activity records.
+
+## Stage 8 — Finance and tithe
+
+- Financial categories.
+- Transactions.
+- Tithe management.
+- Verification.
+- Financial reports.
+- Audit sheets.
+
+## Stage 9 — Documents and records
+
+- Minutes.
+- File repository.
+- Report templates.
+- Financial reports.
+- PDF generation.
+- Document permissions.
+
+## Stage 10 — Existing welfare and reporting improvements
+
+- Improve WhatsApp extraction.
+- Correct officer matching.
+- Correct reconciliation.
+- Complete returns.
+- Complete PDF workflows.
+
+## Stage 11 — Testing and production readiness
+
+Test all four portals.
+
+Test database security.
+
+Test offline registration.
+
+Test synchronization.
+
+Test GPS permission handling.
+
+Test household relationships.
+
+Test attendance.
+
+Test finance.
+
+Test PDF exports.
+
+Test role restrictions.
+
+Test mobile responsiveness.
+
+Do not declare a feature complete simply because its UI has been generated.
+
+---
+
+# PART 18 — ACCEPTANCE CRITERIA
+
+The work is not complete until the following conditions are satisfied.
+
+### A. Authentication and organization
+
+- [ ] Username and password authentication works.
+- [ ] No role selection at login.
+- [ ] Exactly four portal types.
+- [ ] Local users cannot access other local records.
+- [ ] District users cannot access another district.
+- [ ] Superadmin can administer the system.
+- [ ] User accounts and Church Officers remain separate.
+
+### B. Household and membership
+
+- [ ] Household registration works.
+- [ ] Multiple members can belong to one household.
+- [ ] Family relationships work.
+- [ ] Children have individual profiles.
+- [ ] Member photographs work.
+- [ ] GPS capture works with permission.
+- [ ] Household address and directions are saved.
+- [ ] Incomplete records can be saved.
+- [ ] Duplicate protection works.
+- [ ] Offline registration works.
+- [ ] Synchronization works.
+- [ ] Records remain available after refresh and logout/login.
+
+### C. Visitation
+
+- [ ] Visits can be scheduled.
+- [ ] Teams can be assigned.
+- [ ] Visit records can be completed.
+- [ ] GPS location can be captured.
+- [ ] Follow-up tasks can be created.
+- [ ] Follow-ups can be completed.
+- [ ] District reports work.
+
+### D. Attendance
+
+- [ ] Individual attendance can be marked.
+- [ ] Aggregate attendance can be recorded.
+- [ ] Attendance history is visible.
+- [ ] Attendance totals are calculated correctly.
+- [ ] Member profiles are accessible according to permissions.
+- [ ] Verification is real.
+
+### E. Church data and finance
+
+- [ ] District data is manageable.
+- [ ] Local assembly data is manageable.
+- [ ] Ministries are manageable.
+- [ ] Ministry membership uses the central member database.
+- [ ] Financial transactions persist.
+- [ ] Tithe records persist.
+- [ ] Reports use real data.
+- [ ] Financial permissions are enforced.
+
+### F. Documents and reports
+
+- [ ] Minutes can be created and saved.
+- [ ] Documents can be uploaded.
+- [ ] Documents can be retrieved.
+- [ ] Templates can be used.
+- [ ] Reports can be generated.
+- [ ] PDFs download successfully.
+- [ ] Audit sheets use real figures.
+
+### G. Design
+
+- [ ] Official logo is integrated correctly.
+- [ ] Consistent Church of Pentecost colours.
+- [ ] Improved spacing and breathing room.
+- [ ] Better typography.
+- [ ] Excellent mobile experience.
+- [ ] Excellent desktop experience.
+- [ ] Tablet navigation works.
+- [ ] No unnecessary nested cards.
+- [ ] Forms are easy to use.
+- [ ] No visible development labels.
+
+---
+
+# FINAL INSTRUCTION
+
+I am not looking for another prototype.
+
+I am building an organizational information system for a real church, starting with Buoho District and designed for eventual wider deployment.
+
+The immediate reality is that I will be physically visiting households and collecting member information.
+
+Therefore, prioritize the ability to capture accurate household and individual records quickly, securely and reliably, even with poor internet connectivity.
+
+The long-term vision is a complete church information ecosystem:
+
+PEOPLE
+→ HOUSEHOLDS
+→ MEMBERS
+→ OFFICERS
+→ MINISTRIES
+→ ATTENDANCE
+→ VISITATION
+→ PASTORAL CARE
+→ FINANCE
+→ TITHE
+→ WELFARE
+→ DOCUMENTS
+→ REPORTS
+→ ORGANIZATIONAL INTELLIGENCE.
+
+Everything should connect to one reliable source of truth.
+
+Preserve existing working functionality.
+
+Do not fabricate data.
+
+Do not break existing modules.
+
+Do not silently overwrite the database.
+
+Do not expose sensitive member, household, financial or location information.
+
+Do not sacrifice usability for technical complexity.
+
+**Build this as a serious, secure, beautiful, scalable and genuinely useful Church Management System.**
+
+Begin by reconnecting to and inspecting the existing GitHub repository, then implement the transformation in the sequence specified above. Report what was changed, what was tested, what remains incomplete and any action I must take outside Google AI Studio.
+
+Do not stop after generating a plan. Begin implementing the actual changes.

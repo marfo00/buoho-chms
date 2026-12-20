@@ -2,7 +2,17 @@ import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI } from '@google/genai';
+
+import healthHandler from './api/health.js';
+import authStatusHandler from './api/auth/status.js';
+import authSetupHandler from './api/auth/setup.js';
+import authLoginHandler from './api/auth/login.js';
+import authMeHandler from './api/auth/me.js';
+import authChangePasswordHandler from './api/auth/change-password.js';
+import authUsersHandler from './api/auth/users/index.js';
+import authUserByIdHandler from './api/auth/users/[id].js';
+import authResetPasswordHandler from './api/auth/users/[id]/reset-password.js';
+import extractWelfareHandler from './api/extract-welfare.js';
 
 dotenv.config();
 
@@ -14,61 +24,31 @@ const port = parseInt(process.env.PORT || '3000', 10);
 
 app.use(express.json({ limit: '10mb' }));
 
-// Welfare extraction API endpoint
-app.post('/api/extract-welfare', async (req, res) => {
-  const { text } = req.body;
-  if (!text) {
-    return res.status(400).json({ error: 'Text is required' });
-  }
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return res.json({ useFallback: true, message: 'Gemini API key not configured, using local rule extractor' });
-  }
-
-  try {
-    const ai = new GoogleGenAI({ apiKey });
-    const prompt = `You are an expert church administrative secretary for Buoho District Church Management System.
-Analyze this WhatsApp officer welfare contribution message:
-"""
-${text}
-"""
-
-Extract structured JSON with the following schema:
-{
-  "eventType": "Retirement" | "Bereavement" | "Wedding" | "Medical Support" | "Emergency Support" | "Appreciation" | "Birthday" | "Funeral" | "Transfer" | "Other",
-  "recipient": string (e.g. "Dns. Ernestina Nketiah" or recipient name if mentioned, else ""),
-  "declaredTotal": number (the declared total sum mentioned in the text, or null if not explicitly stated),
-  "paymentInfo": string (e.g. "MoMo: 0244123456 - Buoho District Welfare Fund"),
-  "contributions": [
-    {
-      "rawLine": string (the exact line from the message),
-      "contributorName": string (e.g. "Eld. Kwame Mensah" or "Ps. Thomas & Mrs. Eva Appiah"),
-      "amount": number,
-      "isJoint": boolean,
-      "notes": string
-    }
-  ]
-}
-
-Return ONLY valid JSON matching this schema without markdown fences.`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-      },
-    });
-
-    const contentText = response.text || '{}';
-    const parsed = JSON.parse(contentText);
-    return res.json({ success: true, data: parsed });
-  } catch (error: any) {
-    console.error('Error with Gemini API:', error);
-    return res.json({ useFallback: true, error: error.message });
-  }
+// Security headers (no wildcard CORS)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
 });
+
+// Mount the exact same handlers used by Vercel serverless functions
+app.get('/api/health', (req, res) => healthHandler(req, res));
+app.get('/api/auth/status', (req, res) => authStatusHandler(req, res));
+app.post('/api/auth/setup', (req, res) => authSetupHandler(req, res));
+app.post('/api/auth/login', (req, res) => authLoginHandler(req, res));
+app.get('/api/auth/me', (req, res) => authMeHandler(req, res));
+app.post('/api/auth/change-password', (req, res) => authChangePasswordHandler(req, res));
+app.get('/api/auth/users', (req, res) => authUsersHandler(req, res));
+app.post('/api/auth/users', (req, res) => authUsersHandler(req, res));
+app.patch('/api/auth/users/:id', (req, res) => {
+  req.query = { ...req.query, id: req.params.id };
+  return authUserByIdHandler(req, res);
+});
+app.post('/api/auth/users/:id/reset-password', (req, res) => {
+  req.query = { ...req.query, id: req.params.id };
+  return authResetPasswordHandler(req, res);
+});
+app.post('/api/extract-welfare', (req, res) => extractWelfareHandler(req, res));
 
 // Start server with Vite middleware in dev or static files in production
 async function startServer() {

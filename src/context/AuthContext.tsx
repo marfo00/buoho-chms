@@ -1,235 +1,227 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Permission, PortalType, Role, User, JurisdictionLevel } from '../types/chms';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { LocalAssembly, Permission, PortalType, Role, User } from '../types/chms';
+import { ROLE_PERMISSIONS, ROLE_TO_PORTAL } from '../lib/permissions';
 import { storageService } from '../services/storageService';
 
-export interface Perspective {
-  isSimulated: boolean;
-  effectiveRole: Role;
-  effectivePortal: PortalType;
-  effectiveJurisdiction: JurisdictionLevel;
-  effectiveAssemblyId?: string;
-  effectiveAssemblyName?: string;
-  label: string;
+export interface PerspectiveOverride {
+  portalType: PortalType;
+  role: Role;
+  assemblyId?: string;
+  assemblyName?: string;
 }
 
 interface AuthContextType {
   currentUser: User | null;
+  authToken: string | null;
+  needsSetup: boolean;
+  authLoading: boolean;
   effectivePortal: PortalType;
   effectiveRole: Role;
-  effectiveJurisdiction: JurisdictionLevel;
-  effectiveAssemblyId?: string;
-  effectiveAssemblyName?: string;
-  perspective: Perspective | null;
-  login: (username: string, password?: string) => { success: boolean; error?: string };
+  effectiveAssemblyId: string | undefined;
+  effectiveAssemblyName: string | undefined;
+  isSimulating: boolean;
+  perspective: PerspectiveOverride | null;
+  login: (username: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  setupInitialAdmin: (payload: {
+    username: string;
+    name: string;
+    email?: string;
+    phone?: string;
+    password: string;
+  }) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   hasPermission: (permission: Permission) => boolean;
-  switchPerspective: (role: Role, assemblyId?: string) => void;
-  exitPerspective: () => void;
-  canAccessAssembly: (assemblyId: string) => boolean;
+  setPerspective: (override: PerspectiveOverride | null) => void;
+  apiFetch: (url: string, init?: RequestInit) => Promise<Response>;
+  refreshAuthStatus: () => Promise<void>;
+  refreshUserFromServer: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function hydrateUser(raw: Omit<User, 'permissions'> & { permissions?: Permission[] }): User {
+  const role = raw.role;
+  return {
+    ...raw,
+    portalType: raw.portalType || ROLE_TO_PORTAL[role],
+    permissions: ROLE_PERMISSIONS[role] || [],
+  };
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
+  // Security rule: keep Bearer session token & user strictly in React memory (never localStorage)
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [perspective, setPerspectiveState] = useState<PerspectiveOverride | null>(null);
+
+  const refreshAuthStatus = useCallback(async () => {
     try {
-      const stored = localStorage.getItem('chms_current_user');
-      if (stored) {
-        return JSON.parse(stored);
+      const res = await fetch('/api/auth/status');
+      if (res.ok) {
+        const data = await res.json();
+        setNeedsSetup(Boolean(data.needsSetup));
       }
     } catch {
-      // ignore
+      // keep existing state
+    } finally {
+      setAuthLoading(false);
     }
-    return null;
-  });
-
-  const [perspective, setPerspective] = useState<Perspective | null>(null);
+  }, []);
 
   useEffect(() => {
-    if (currentUser) {
-      localStorage.setItem('chms_current_user', JSON.stringify(currentUser));
-    } else {
-      localStorage.removeItem('chms_current_user');
-      setPerspective(null);
+    void refreshAuthStatus();
+  }, [refreshAuthStatus]);
+
+  const apiFetch = useCallback(
+    async (url: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      if (authToken) {
+        headers.set('Authorization', `Bearer ${authToken}`);
+      }
+      if (init.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      return fetch(url, { ...init, headers });
+    },
+    [authToken]
+  );
+
+  const refreshUserFromServer = useCallback(async () => {
+    if (!authToken) return;
+    const res = await apiFetch('/api/auth/me');
+    if (res.ok) {
+      const data = await res.json();
+      setCurrentUser(hydrateUser(data.user));
     }
-  }, [currentUser]);
+  }, [authToken, apiFetch]);
 
-  // Clean login strictly based on username & credentials
-  const login = (username: string, _password?: string) => {
-    const cleanUser = username.trim().toLowerCase();
-    const users = storageService.getUsers();
-    const found = users.find(
-      (u) => u.username.toLowerCase() === cleanUser || u.email.toLowerCase() === cleanUser
-    );
-
-    if (!found) {
-      return { success: false, error: 'Invalid username or credentials. Please check and try again.' };
+  const login = async (username: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { success: false, error: data.error || 'Authentication failed.' };
+      }
+      const user = hydrateUser(data.user);
+      setAuthToken(data.token);
+      setCurrentUser(user);
+      setPerspectiveState(null);
+      setNeedsSetup(false);
+      storageService.addAuditLog(user, 'User Login', 'Auth', `${user.name} (${user.role}) signed in.`, 'info');
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to reach authentication server.' };
     }
+  };
 
-    if (found.status === 'locked') {
-      return {
-        success: false,
-        error: 'This account is currently locked by System Administration. Contact the administrator.',
-      };
+  const setupInitialAdmin = async (payload: {
+    username: string;
+    name: string;
+    email?: string;
+    phone?: string;
+    password: string;
+  }): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/auth/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { success: false, error: data.error || 'Administrator setup failed.' };
+      }
+      const user = hydrateUser(data.user);
+      setAuthToken(data.token);
+      setCurrentUser(user);
+      setPerspectiveState(null);
+      setNeedsSetup(false);
+      storageService.addAuditLog(user, 'Initial Admin Setup', 'Auth', `Created initial Superadmin account "${user.username}".`, 'info');
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Unable to reach authentication server.' };
     }
-
-    if (found.status === 'inactive') {
-      return {
-        success: false,
-        error: 'This account is deactivated. Please contact your district secretariat.',
-      };
-    }
-
-    // Update last login
-    const updated = storageService.updateUser(found.id, {
-      lastLogin: new Date().toLocaleString(),
-    });
-
-    setCurrentUser(updated);
-    setPerspective(null);
-
-    storageService.logAction(
-      updated.id,
-      updated.name,
-      updated.role,
-      'USER_LOGIN',
-      'Authentication',
-      `User ${updated.name} logged into ${updated.portalType} portal (${updated.jurisdictionLevel} jurisdiction)`
-    );
-
-    return { success: true };
   };
 
   const logout = () => {
     if (currentUser) {
-      storageService.logAction(
-        currentUser.id,
-        currentUser.name,
-        currentUser.role,
-        'USER_LOGOUT',
-        'Authentication',
-        `User ${currentUser.name} signed out`
-      );
+      storageService.addAuditLog(currentUser, 'User Logout', 'Auth', `${currentUser.name} signed out.`, 'info');
     }
     setCurrentUser(null);
-    setPerspective(null);
+    setAuthToken(null);
+    setPerspectiveState(null);
   };
 
-  // Switch perspective (Superadmin only feature)
-  const switchPerspective = (targetRole: Role, targetAssemblyId?: string) => {
-    if (!currentUser || currentUser.role !== 'superadmin') return;
+  const effectiveRole: Role = perspective?.role || currentUser?.role || 'local_secretary';
+  const effectivePortal: PortalType =
+    perspective?.portalType || currentUser?.portalType || ROLE_TO_PORTAL[effectiveRole];
 
-    let targetPortal: PortalType = 'superadmin';
-    let targetJurisdiction: JurisdictionLevel = 'global';
-    let label = 'Superadmin';
-    let assemblyName: string | undefined;
+  const isLocalScope = effectivePortal === 'local_assembly';
+  const fallbackAssembly: LocalAssembly | undefined = isLocalScope
+    ? storageService.getAssemblies()[0]
+    : undefined;
 
-    const assemblies = storageService.getAssemblies();
-    if (targetAssemblyId) {
-      const foundAss = assemblies.find((a) => a.id === targetAssemblyId);
-      assemblyName = foundAss?.name;
-    }
+  const effectiveAssemblyId: string | undefined = isLocalScope
+    ? perspective?.assemblyId || currentUser?.assemblyId || fallbackAssembly?.id
+    : undefined;
 
-    switch (targetRole) {
-      case 'district_pastor':
-        targetPortal = 'district_pastor';
-        targetJurisdiction = 'district';
-        label = 'District Pastor (Ps. Thomas Appiah)';
-        break;
-      case 'district_clerk':
-        targetPortal = 'district_secretariat';
-        targetJurisdiction = 'district';
-        label = 'District Secretariat / Clerk (Bro. Daniel Owusu)';
-        break;
-      case 'local_presiding_elder':
-        targetPortal = 'local_assembly';
-        targetJurisdiction = 'local';
-        label = `Local Presiding Elder (${assemblyName || 'Buoho Central'})`;
-        break;
-      case 'local_secretary':
-        targetPortal = 'local_assembly';
-        targetJurisdiction = 'local';
-        label = `Local Secretary (${assemblyName || 'Ayigya'})`;
-        break;
-      default:
-        targetPortal = 'superadmin';
-        targetJurisdiction = 'global';
-        label = 'Superadmin Global View';
-    }
+  const effectiveAssemblyName: string | undefined = isLocalScope
+    ? perspective?.assemblyName || currentUser?.assemblyName || fallbackAssembly?.name
+    : undefined;
 
-    setPerspective({
-      isSimulated: true,
-      effectiveRole: targetRole,
-      effectivePortal: targetPortal,
-      effectiveJurisdiction: targetJurisdiction,
-      effectiveAssemblyId: targetAssemblyId,
-      effectiveAssemblyName: assemblyName,
-      label,
-    });
+  const isSimulating = Boolean(perspective && currentUser?.role === 'superadmin');
 
-    storageService.logAction(
-      currentUser.id,
-      currentUser.name,
-      currentUser.role,
-      'SWITCH_PERSPECTIVE',
-      'Superadmin Operations',
-      `Switched perspective to inspect: ${label}`
-    );
-  };
-
-  const exitPerspective = () => {
-    setPerspective(null);
-  };
-
-  // Determine current active role & portal
-  const effectiveRole: Role = perspective ? perspective.effectiveRole : currentUser?.role || 'district_pastor';
-  const effectivePortal: PortalType = perspective ? perspective.effectivePortal : currentUser?.portalType || 'district_pastor';
-  const effectiveJurisdiction: JurisdictionLevel = perspective
-    ? perspective.effectiveJurisdiction
-    : currentUser?.jurisdictionLevel || 'district';
-  const effectiveAssemblyId = perspective
-    ? perspective.effectiveAssemblyId
-    : currentUser?.assemblyId;
-  const effectiveAssemblyName = perspective
-    ? perspective.effectiveAssemblyName
-    : currentUser?.assemblyName;
-
-  // Permission check
   const hasPermission = (permission: Permission): boolean => {
     if (!currentUser) return false;
-    // If perspective is active, simulate permissions of that role
-    if (perspective) {
-      const rolePerms = storageService.getUsers().find((u) => u.role === perspective.effectiveRole)?.permissions;
-      return rolePerms ? rolePerms.includes(permission) : false;
+    if (isSimulating && perspective) {
+      return (ROLE_PERMISSIONS[perspective.role] || []).includes(permission);
     }
-    return currentUser.permissions.includes(permission);
+    return (ROLE_PERMISSIONS[currentUser.role] || []).includes(permission);
   };
 
-  // Enforce jurisdiction filtering
-  const canAccessAssembly = (assemblyId: string): boolean => {
-    if (effectiveJurisdiction === 'global' || effectiveJurisdiction === 'district') {
-      return true; // Superadmin & District can access all locals in district
+  const setPerspective = (override: PerspectiveOverride | null) => {
+    if (currentUser?.role !== 'superadmin') return;
+    setPerspectiveState(override);
+    if (override) {
+      storageService.addAuditLog(
+        currentUser,
+        'Perspective Changed',
+        'Security',
+        `Switched workspace view to ${override.role}${override.assemblyName ? ` (${override.assemblyName})` : ''}.`,
+        'info'
+      );
+    } else {
+      storageService.addAuditLog(currentUser, 'Perspective Restored', 'Security', 'Returned to Superadmin view.', 'info');
     }
-    // Local level users can ONLY access their own assigned assembly!
-    return effectiveAssemblyId === assemblyId;
   };
 
   return (
     <AuthContext.Provider
       value={{
         currentUser,
+        authToken,
+        needsSetup,
+        authLoading,
         effectivePortal,
         effectiveRole,
-        effectiveJurisdiction,
         effectiveAssemblyId,
         effectiveAssemblyName,
+        isSimulating,
         perspective,
         login,
+        setupInitialAdmin,
         logout,
         hasPermission,
-        switchPerspective,
-        exitPerspective,
-        canAccessAssembly,
+        setPerspective,
+        apiFetch,
+        refreshAuthStatus,
+        refreshUserFromServer,
       }}
     >
       {children}
@@ -238,7 +230,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 };
 
 export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (!context) throw new Error('useAuth must be used within AuthProvider');
-  return context;
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+  return ctx;
 };

@@ -1,399 +1,350 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CalendarCheck, CheckCircle2, Plus, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
-import { AttendanceRecord, ServiceType } from '../../types/chms';
-import {
-  CalendarCheck,
-  Plus,
-  CheckCircle2,
-  Users,
-  Search,
-  Filter,
-  Church,
-  Calendar,
-  X,
-} from 'lucide-react';
+import { AttendanceEntry, AttendanceRecord, AttendanceStatus, ServiceType } from '../../types/chms';
+import { Modal } from '../common/Modal';
+import { useToast } from '../common/ToastProvider';
 
-export const AttendanceAdminView: React.FC = () => {
-  const { currentUser, effectiveJurisdiction, effectiveAssemblyId, hasPermission } = useAuth();
+const SERVICE_TYPES: ServiceType[] = [
+  'Sunday Divine Service',
+  'Midweek Teaching',
+  'Prayer & Fasting',
+  'Bible Study / Cell',
+  'Communion',
+  'Special Revival',
+  'Youth Service',
+  'Ministry Meeting',
+];
+
+export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ searchQuery = '' }) => {
+  const { currentUser, effectiveAssemblyId, hasPermission } = useAuth();
+  const { notify } = useToast();
+
+  const [records, setRecords] = useState<AttendanceRecord[]>(() => storageService.getAttendance());
+  const [members] = useState(() => storageService.getMembers());
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<'aggregate' | 'individual'>('aggregate');
+  const [marks, setMarks] = useState<Record<string, AttendanceStatus>>({});
+
   const assemblies = storageService.getAssemblies();
-  const initialRecords = storageService.getAttendance(
-    effectiveJurisdiction === 'local' ? effectiveAssemblyId : undefined
-  );
-
-  const [records, setRecords] = useState<AttendanceRecord[]>(initialRecords);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [serviceFilter, setServiceFilter] = useState('ALL');
-  const [assemblyFilter, setAssemblyFilter] = useState('ALL');
-
-  // New Record Modal
-  const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
-  const [serviceType, setServiceType] = useState<ServiceType>('Sunday Divine Service');
-  const [recordDate, setRecordDate] = useState('2026-10-04');
-  const [assemblyId, setAssemblyId] = useState(
-    effectiveJurisdiction === 'local' && effectiveAssemblyId
-      ? effectiveAssemblyId
-      : assemblies[0]?.id || ''
-  );
-  const [adultMen, setAdultMen] = useState(90);
-  const [adultWomen, setAdultWomen] = useState(140);
-  const [youth, setYouth] = useState(65);
-  const [children, setChildren] = useState(45);
-
-  const canRecord = hasPermission('attendance.record');
-  const canVerify = hasPermission('attendance.verify');
-
-  const filtered = records.filter((r) => {
-    if (searchTerm && !r.localAssemblyName.toLowerCase().includes(searchTerm.toLowerCase())) {
-      return false;
-    }
-    if (serviceFilter !== 'ALL' && r.serviceType !== serviceFilter) return false;
-    if (assemblyFilter !== 'ALL' && r.localAssemblyId !== assemblyFilter) return false;
-    return true;
+  const [form, setForm] = useState({
+    serviceType: 'Sunday Divine Service' as ServiceType,
+    date: new Date().toISOString().slice(0, 10),
+    localAssemblyId: effectiveAssemblyId || assemblies[0]?.id || 'loc-buoho-central',
+    adultMen: 0,
+    adultWomen: 0,
+    youth: 0,
+    children: 0,
+    visitors: 0,
+    notes: '',
   });
 
-  const handleSaveAttendance = (e: React.FormEvent) => {
+  useEffect(() => {
+    const reload = () => setRecords(storageService.getAttendance());
+    window.addEventListener('chms-data-updated', reload);
+    return () => window.removeEventListener('chms-data-updated', reload);
+  }, []);
+
+  const rosterMembers = useMemo(
+    () => members.filter((m) => m.localAssemblyId === form.localAssemblyId),
+    [members, form.localAssemblyId]
+  );
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return records.filter((r) => {
+      if (effectiveAssemblyId && r.localAssemblyId !== effectiveAssemblyId) return false;
+      if (q && !`${r.serviceType} ${r.localAssemblyName} ${r.date}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [records, effectiveAssemblyId, searchQuery]);
+
+  const computedAggregateTotal =
+    Number(form.adultMen || 0) +
+    Number(form.adultWomen || 0) +
+    Number(form.youth || 0) +
+    Number(form.children || 0) +
+    Number(form.visitors || 0);
+
+  const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    const ass = assemblies.find((a) => a.id === assemblyId) || assemblies[0];
-    const total = Number(adultMen) + Number(adultWomen) + Number(youth) + Number(children);
+    const asm = assemblies.find((a) => a.id === form.localAssemblyId) || assemblies[0];
+    const id = `att-${Date.now().toString(36)}`;
+    let adultMen = Number(form.adultMen || 0);
+    let adultWomen = Number(form.adultWomen || 0);
+    let youth = Number(form.youth || 0);
+    let children = Number(form.children || 0);
+    let visitors = Number(form.visitors || 0);
+    let absentCount = 0;
+    let excusedCount = 0;
+    let entries: AttendanceEntry[] | undefined;
 
-    storageService.addAttendance(
-      {
-        serviceType,
-        date: recordDate,
-        localAssemblyId: ass.id,
-        localAssemblyName: ass.name,
-        adultMen: Number(adultMen),
-        adultWomen: Number(adultWomen),
-        youth: Number(youth),
-        children: Number(children),
-        total,
-        verified: true,
-        recordedBy: currentUser?.name || 'Local Recorder',
-      },
-      currentUser || undefined
-    );
+    if (mode === 'individual' && rosterMembers.length > 0) {
+      adultMen = 0;
+      adultWomen = 0;
+      youth = 0;
+      children = 0;
+      visitors = 0;
+      entries = rosterMembers.map((m) => {
+        const st = marks[m.id] || 'Absent';
+        if (st === 'Absent') absentCount += 1;
+        else if (st === 'Excused') excusedCount += 1;
+        else if (st === 'Visitor') visitors += 1;
+        else if (st === 'Present') {
+          if (m.ageClass === 'Child') children += 1;
+          else if (m.ageClass === 'Teen') youth += 1;
+          else if (m.gender === 'Female') adultWomen += 1;
+          else adultMen += 1;
+        }
+        return {
+          id: `ae-${id}-${m.id}`,
+          sessionId: id,
+          memberId: m.id,
+          memberName: m.fullName,
+          gender: m.gender,
+          ageClass: m.ageClass,
+          status: st,
+          markedAt: new Date().toISOString(),
+        };
+      });
+    }
 
-    setRecords(storageService.getAttendance(effectiveJurisdiction === 'local' ? effectiveAssemblyId : undefined));
-    setIsRecordModalOpen(false);
+    const total = adultMen + adultWomen + youth + children + visitors;
+    const record: AttendanceRecord = {
+      id,
+      serviceType: form.serviceType,
+      date: form.date,
+      localAssemblyId: asm.id,
+      localAssemblyName: asm.name,
+      districtId: 'dist-buoho',
+      mode,
+      adultMen,
+      adultWomen,
+      youth,
+      children,
+      visitors,
+      absentCount: mode === 'individual' ? absentCount : undefined,
+      excusedCount: mode === 'individual' ? excusedCount : undefined,
+      total,
+      notes: form.notes.trim() || undefined,
+      verified: false, // Genuine verification requires explicit verify action
+      recordedBy: currentUser?.name || '',
+      recordedByUserId: currentUser?.id,
+    };
+
+    storageService.saveAttendance(record, entries, currentUser);
+    setOpen(false);
+    setMarks({});
+    notify(`Attendance recorded (${total} total).`, 'success');
   };
 
+  const toggleVerify = (r: AttendanceRecord) => {
+    storageService.saveAttendance(
+      {
+        ...r,
+        verified: !r.verified,
+        verifiedBy: !r.verified ? currentUser?.name : undefined,
+        verifiedAt: !r.verified ? new Date().toISOString() : undefined,
+      },
+      undefined,
+      currentUser
+    );
+    notify(!r.verified ? 'Attendance verified.' : 'Verification removed.', 'success');
+  };
+
+  const avgTotal =
+    filtered.length > 0 ? Math.round(filtered.reduce((s, r) => s + r.total, 0) / filtered.length) : 0;
+
   return (
-    <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-xl bg-purple-50 text-purple-700">
-              <CalendarCheck className="w-5 h-5" />
-            </span>
-            <div>
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">Service Attendance Administration</h2>
-              <p className="text-xs text-slate-500">
-                Audited Sunday Divine Service, Midweek Teaching &amp; Revival attendance statistics
-              </p>
-            </div>
-          </div>
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="text-xs text-slate-600">
+          {filtered.length} recorded service(s) &middot; Average total:{' '}
+          <span className="font-bold text-slate-900 tabular-nums">{avgTotal}</span> &middot; Verified:{' '}
+          <span className="font-bold text-emerald-700 tabular-nums">
+            {filtered.filter((r) => r.verified).length}
+          </span>
         </div>
 
-        {canRecord && (
+        {hasPermission('attendance.record') && (
           <button
-            onClick={() => setIsRecordModalOpen(true)}
-            className="px-4 py-2 bg-[#0B132B] hover:bg-slate-900 text-amber-400 font-bold rounded-xl text-xs transition-colors shadow-sm flex items-center gap-2 cursor-pointer self-start md:self-auto"
+            type="button"
+            onClick={() => setOpen(true)}
+            className="h-9 px-4 bg-[#0B1B4F] hover:bg-[#12307D] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
-            <span>Record Service Attendance</span>
+            <Plus className="w-3.5 h-3.5 text-[#F8C300]" /> Record Attendance
           </button>
         )}
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="relative flex-1 min-w-[240px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search by local assembly..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {effectiveJurisdiction !== 'local' && (
-            <select
-              value={assemblyFilter}
-              onChange={(e) => setAssemblyFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:outline-none"
-            >
-              <option value="ALL">All Local Assemblies</option>
-              {assemblies.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <select
-            value={serviceFilter}
-            onChange={(e) => setServiceFilter(e.target.value)}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:outline-none"
-          >
-            <option value="ALL">All Service Types</option>
-            <option value="Sunday Divine Service">Sunday Divine Service</option>
-            <option value="Midweek Teaching">Midweek Teaching</option>
-            <option value="Prayer & Fasting">Prayer & Fasting</option>
-            <option value="Bible Study / Cell">Bible Study / Cell</option>
-            <option value="Communion">Communion</option>
-            <option value="Special Revival">Special Revival</option>
-          </select>
-        </div>
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        {filtered.length === 0 ? (
+          <div className="p-12 text-center">
+            <CalendarCheck className="w-10 h-10 text-slate-300 mx-auto mb-2.5" />
+            <h3 className="text-sm font-bold text-slate-900">No attendance records yet</h3>
+            <p className="text-xs text-slate-500 mt-1">Record service counts or mark individual member attendance.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 border-b border-slate-100 text-[11px] uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="text-left px-5 py-3 font-semibold">Date &amp; Service</th>
+                  <th className="text-left px-4 py-3 font-semibold">Assembly</th>
+                  <th className="text-right px-3 py-3 font-semibold">Men</th>
+                  <th className="text-right px-3 py-3 font-semibold">Women</th>
+                  <th className="text-right px-3 py-3 font-semibold">Youth</th>
+                  <th className="text-right px-3 py-3 font-semibold">Child</th>
+                  <th className="text-right px-3 py-3 font-semibold">Visitors</th>
+                  <th className="text-right px-4 py-3 font-semibold">Total</th>
+                  <th className="text-left px-5 py-3 font-semibold">Verification</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-3">
+                      <div className="font-semibold text-slate-900">{r.serviceType}</div>
+                      <div className="text-xs font-mono text-slate-500">{r.date} &middot; {r.mode}</div>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-700">{r.localAssemblyName}</td>
+                    <td className="px-3 py-3 text-right tabular-nums text-xs">{r.adultMen}</td>
+                    <td className="px-3 py-3 text-right tabular-nums text-xs">{r.adultWomen}</td>
+                    <td className="px-3 py-3 text-right tabular-nums text-xs">{r.youth}</td>
+                    <td className="px-3 py-3 text-right tabular-nums text-xs">{r.children}</td>
+                    <td className="px-3 py-3 text-right tabular-nums text-xs">{r.visitors || 0}</td>
+                    <td className="px-4 py-3 text-right tabular-nums font-bold text-slate-900">{r.total}</td>
+                    <td className="px-5 py-3 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className={r.verified ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-medium'}>
+                          {r.verified ? 'Verified' : 'Unverified'}
+                        </span>
+                        {hasPermission('attendance.verify') && (
+                          <button
+                            type="button"
+                            onClick={() => toggleVerify(r)}
+                            className="text-[11px] font-semibold text-[#12307D] hover:underline cursor-pointer"
+                          >
+                            {r.verified ? 'Undo' : 'Verify'}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {/* Attendance Table & Mobile Cards */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        {/* Mobile Attendance Cards (sm:hidden) */}
-        <div className="block sm:hidden divide-y divide-slate-100">
-          {filtered.length === 0 ? (
-            <div className="p-8 text-center text-slate-400 text-xs">
-              No service attendance records found matching filters.
+      <Modal open={open} onClose={() => setOpen(false)} title="Record Service Attendance" maxWidth="xl">
+        <form onSubmit={handleSave} className="space-y-4 text-sm">
+          <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit">
+            <button type="button" onClick={() => setMode('aggregate')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${mode === 'aggregate' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Aggregate Counts</button>
+            <button type="button" onClick={() => setMode('individual')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${mode === 'individual' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Individual Roster ({rosterMembers.length})</button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Service Type</label>
+              <select value={form.serviceType} onChange={(e) => setForm((p) => ({ ...p, serviceType: e.target.value as ServiceType }))} className="w-full h-10 px-2.5 border border-slate-200 rounded-xl bg-white text-xs">
+                {SERVICE_TYPES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Date</label>
+              <input type="date" required value={form.date} onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))} className="w-full h-10 px-2.5 border border-slate-200 rounded-xl text-xs" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Assembly</label>
+              <select disabled={Boolean(effectiveAssemblyId)} value={form.localAssemblyId} onChange={(e) => setForm((p) => ({ ...p, localAssemblyId: e.target.value }))} className="w-full h-10 px-2.5 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50 text-xs">
+                {assemblies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {mode === 'aggregate' ? (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                {(['adultMen', 'adultWomen', 'youth', 'children', 'visitors'] as const).map((field) => (
+                  <div key={field}>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1 capitalize">
+                      {field === 'adultMen' ? 'Men' : field === 'adultWomen' ? 'Women' : field}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={form[field]}
+                      onChange={(e) => setForm((p) => ({ ...p, [field]: Number(e.target.value || 0) }))}
+                      className="w-full h-10 px-3 border border-slate-200 rounded-xl tabular-nums"
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="text-right text-sm font-bold text-slate-900 tabular-nums">
+                Auto Total: {computedAggregateTotal}
+              </div>
+            </>
+          ) : rosterMembers.length === 0 ? (
+            <div className="p-6 text-center rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+              <Users className="w-6 h-6 text-slate-400 mx-auto mb-1" />
+              No individual members registered in this assembly yet. Use Aggregate Counts for now.
             </div>
           ) : (
-            filtered.map((r) => (
-              <div key={r.id} className="p-4 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h4 className="font-bold text-slate-900 text-sm leading-tight">{r.serviceType}</h4>
-                    <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
-                      <Calendar className="w-3 h-3 text-slate-400" />
-                      <span>{r.date}</span>
-                      <span>•</span>
-                      <span className="font-medium text-slate-700">{r.localAssemblyName}</span>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Total</span>
-                    <span className="font-mono font-black text-base text-slate-900">{r.total}</span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-4 gap-1.5 text-center text-xs pt-1">
-                  <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[9px] text-slate-400 uppercase font-bold block">Men</span>
-                    <span className="font-mono font-bold text-slate-800">{r.adultMen}</span>
-                  </div>
-                  <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[9px] text-slate-400 uppercase font-bold block">Women</span>
-                    <span className="font-mono font-bold text-slate-800">{r.adultWomen}</span>
-                  </div>
-                  <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[9px] text-slate-400 uppercase font-bold block">Youth</span>
-                    <span className="font-mono font-bold text-slate-800">{r.youth}</span>
-                  </div>
-                  <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-[9px] text-slate-400 uppercase font-bold block">Children</span>
-                    <span className="font-mono font-bold text-slate-800">{r.children}</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[11px]">
-                  <span className="text-slate-400">Recorded by: {r.recordedBy}</span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>Verified</span>
-                  </span>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Desktop Table View (hidden sm:block) */}
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[640px]">
-            <thead className="bg-slate-50/80 border-b border-slate-200/80 text-slate-500 uppercase tracking-wider font-semibold">
-              <tr>
-                <th className="px-5 py-3.5">Service Type &amp; Date</th>
-                <th className="px-5 py-3.5">Local Assembly</th>
-                <th className="px-5 py-3.5 text-center">Men</th>
-                <th className="px-5 py-3.5 text-center">Women</th>
-                <th className="px-5 py-3.5 text-center">Youth</th>
-                <th className="px-5 py-3.5 text-center">Children</th>
-                <th className="px-5 py-3.5 text-right font-bold text-slate-900">Total Count</th>
-                <th className="px-5 py-3.5 text-right">Verification</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50/60 transition-colors">
-                  <td className="px-5 py-4">
-                    <div className="font-bold text-slate-900 text-sm">{r.serviceType}</div>
-                    <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
-                      <Calendar className="w-3 h-3 text-slate-400" />
-                      <span>{r.date}</span>
-                    </div>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <div className="font-semibold text-slate-800">{r.localAssemblyName}</div>
-                    <div className="text-[10px] text-slate-400">By {r.recordedBy}</div>
-                  </td>
-
-                  <td className="px-5 py-4 text-center font-mono">{r.adultMen}</td>
-                  <td className="px-5 py-4 text-center font-mono">{r.adultWomen}</td>
-                  <td className="px-5 py-4 text-center font-mono">{r.youth}</td>
-                  <td className="px-5 py-4 text-center font-mono">{r.children}</td>
-
-                  <td className="px-5 py-4 text-right font-mono font-extrabold text-slate-900 text-sm">
-                    {r.total}
-                  </td>
-
-                  <td className="px-5 py-4 text-right">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Verified</span>
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Record Attendance Modal */}
-      {isRecordModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div>
-                <h3 className="font-bold text-slate-900 text-base">Record Service Attendance</h3>
-                <p className="text-xs text-slate-500">Enter demographic breakdown for worship service</p>
-              </div>
-              <button
-                onClick={() => setIsRecordModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveAttendance} className="py-4 space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Service Type</label>
-                <select
-                  value={serviceType}
-                  onChange={(e) => setServiceType(e.target.value as ServiceType)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-                >
-                  <option value="Sunday Divine Service">Sunday Divine Service</option>
-                  <option value="Midweek Teaching">Midweek Teaching</option>
-                  <option value="Prayer & Fasting">Prayer & Fasting</option>
-                  <option value="Bible Study / Cell">Bible Study / Cell</option>
-                  <option value="Communion">Communion</option>
-                  <option value="Special Revival">Special Revival</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Date</label>
-                  <input
-                    type="date"
-                    required
-                    value={recordDate}
-                    onChange={(e) => setRecordDate(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Local Assembly</label>
-                  <select
-                    value={assemblyId}
-                    onChange={(e) => setAssemblyId(e.target.value)}
-                    disabled={effectiveJurisdiction === 'local'}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-                  >
-                    {assemblies.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Adult Men</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={adultMen}
-                    onChange={(e) => setAdultMen(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Adult Women</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={adultWomen}
-                    onChange={(e) => setAdultWomen(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Youth</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={youth}
-                    onChange={(e) => setYouth(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Children</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={children}
-                    onChange={(e) => setChildren(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3 bg-slate-100 rounded-xl flex items-center justify-between font-bold">
-                <span>Calculated Total:</span>
-                <span className="text-base font-black text-slate-900 font-mono">
-                  {Number(adultMen) + Number(adultWomen) + Number(youth) + Number(children)}
-                </span>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
+            <div className="space-y-2">
+              <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsRecordModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold rounded-xl text-xs cursor-pointer"
+                  onClick={() => {
+                    const next: Record<string, AttendanceStatus> = {};
+                    rosterMembers.forEach((m) => (next[m.id] = 'Present'));
+                    setMarks(next);
+                  }}
+                  className="text-xs font-semibold text-[#12307D] hover:underline cursor-pointer"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-[#0B132B] hover:bg-slate-900 text-amber-400 font-bold rounded-xl text-xs shadow-sm cursor-pointer"
-                >
-                  Save Record
+                  Mark All Present
                 </button>
               </div>
-            </form>
+              <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                {rosterMembers.map((m) => (
+                  <div key={m.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-slate-900 truncate">{m.fullName}</span>
+                    <div className="flex gap-1 shrink-0">
+                      {(['Present', 'Absent', 'Excused'] as AttendanceStatus[]).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setMarks((p) => ({ ...p, [m.id]: st }))}
+                          className={`px-2 py-1 rounded-lg font-semibold cursor-pointer ${
+                            (marks[m.id] || 'Absent') === st
+                              ? st === 'Present'
+                                ? 'bg-emerald-700 text-white'
+                                : st === 'Excused'
+                                ? 'bg-amber-600 text-white'
+                                : 'bg-slate-700 text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {st[0]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setOpen(false)} className="h-10 px-4 text-xs font-semibold text-slate-600 cursor-pointer">Cancel</button>
+            <button type="submit" className="h-10 px-5 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer">
+              <CheckCircle2 className="w-4 h-4" /> Save Attendance
+            </button>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 };

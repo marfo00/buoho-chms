@@ -1,221 +1,316 @@
-import { jsPDF } from 'jspdf';
+import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { ReportReturn, WelfareEvent } from '../types/chms';
+import {
+  AppSettings,
+  ChurchOfficer,
+  FinancialTransaction,
+  ReportReturn,
+  TitheRecord,
+  VisitationRecord,
+  WelfareEvent,
+} from '../types/chms';
+import { storageService } from './storageService';
 
-export function generateReturnPDF(report: ReportReturn): void {
-  const doc = new jsPDF();
+const NAVY: [number, number, number] = [11, 27, 79];
+const BLUE: [number, number, number] = [18, 48, 125];
+const GOLD: [number, number, number] = [248, 195, 0];
 
-  // Primary colors: Deep Navy (#0F172A) and COP Gold (#D4AF37)
-  const navy = [15, 23, 42] as [number, number, number];
-  const gold = [212, 175, 55] as [number, number, number];
+const DEFAULT_LOGO = '/assets/aistudio/buoho_central_logo_3768320d.jpg';
+let cachedLogoDataUrl: string | null = null;
+let cachedLogoSrc: string | null = null;
 
-  // Header Banner
-  doc.setFillColor(navy[0], navy[1], navy[2]);
-  doc.rect(0, 0, 210, 38, 'F');
-
-  // Gold accent line
-  doc.setFillColor(gold[0], gold[1], gold[2]);
-  doc.rect(0, 38, 210, 3, 'F');
-
-  // Church Title
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.text('THE CHURCH OF PENTECOST', 105, 14, { align: 'center' });
-
-  doc.setFontSize(11);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(212, 175, 55);
-  doc.text('BUOHO DISTRICT SECRETARIAT — SUAME AREA', 105, 22, { align: 'center' });
-
-  doc.setFontSize(9);
-  doc.setTextColor(200, 200, 200);
-  doc.text('Official District Statistical & Operational Return', 105, 30, { align: 'center' });
-
-  // Document Metadata Section
-  doc.setTextColor(15, 23, 42);
-  doc.setFontSize(14);
-  doc.setFont('helvetica', 'bold');
-  doc.text(report.title, 14, 50);
-
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 116, 139);
-
-  const leftMargin = 14;
-  let currY = 58;
-
-  doc.text(`Reference No: ${report.returnNumber}`, leftMargin, currY);
-  doc.text(`Reporting Period: ${report.period}`, leftMargin + 90, currY);
-  currY += 6;
-
-  doc.text(
-    `Jurisdiction: ${
-      report.jurisdictionLevel === 'district'
-        ? 'Buoho District (Consolidated)'
-        : report.localAssemblyName || 'Local Assembly'
-    }`,
-    leftMargin,
-    currY
-  );
-  doc.text(`Generated Date: ${report.createdAt}`, leftMargin + 90, currY);
-  currY += 6;
-
-  doc.text(`Submitted By: ${report.submittedBy} (${report.submittedRole})`, leftMargin, currY);
-  doc.text(`Status: ${report.status.toUpperCase()}`, leftMargin + 90, currY);
-  currY += 12;
-
-  // Table of Summary Metrics
-  const summary = report.dataSummary;
-  const tableData = [
-    ['Metric Description', 'Recorded Count / Total', 'Verification Status'],
-    ['Total Verified Membership', summary.totalMembers.toLocaleString(), 'Confirmed'],
-    ['New Converts (Period)', summary.newConverts.toLocaleString(), 'Verified'],
-    ['Transferred In', summary.transfersIn.toLocaleString(), 'Verified'],
-    ['Transferred Out', summary.transfersOut.toLocaleString(), 'Recorded'],
-    ['Active Church Officers', summary.officersCount.toLocaleString(), 'Certified'],
-    ['Average Service Attendance', summary.attendanceAverage.toLocaleString(), 'Audited'],
-    ['Finance / Welfare Disbursed (GH₵)', `GH₵ ${summary.totalWelfareOrFinance.toLocaleString()}`, 'Reconciled'],
-  ];
-
-  autoTable(doc, {
-    startY: currY,
-    head: [tableData[0]],
-    body: tableData.slice(1),
-    theme: 'grid',
-    headStyles: {
-      fillColor: navy,
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      fontSize: 10,
-    },
-    styles: {
-      fontSize: 9,
-      cellPadding: 5,
-    },
-    alternateRowStyles: {
-      fillColor: [248, 250, 252],
-    },
-  });
-
-  // Endorsement / Signature Block
-  const finalY = (doc as any).lastAutoTable?.finalY || currY + 60;
-  let sigY = finalY + 20;
-
-  if (sigY > 250) {
-    doc.addPage();
-    sigY = 30;
+function preloadLogo(src: string) {
+  if (typeof Image === 'undefined' || !src) return;
+  if (src.startsWith('data:image/')) {
+    cachedLogoDataUrl = src;
+    cachedLogoSrc = src;
+    return;
   }
-
-  doc.setFontSize(9);
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.text('OFFICIAL ATTESTATION & SIGNATURES', 14, sigY);
-
-  sigY += 15;
-  // Signature line 1
-  doc.setDrawColor(200, 200, 200);
-  doc.line(14, sigY, 90, sigY);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text('District Secretariat / Compiler', 14, sigY + 5);
-  doc.text(report.submittedBy, 14, sigY + 10);
-
-  // Signature line 2
-  doc.line(120, sigY, 196, sigY);
-  doc.text('District Pastor / Presiding Minister', 120, sigY + 5);
-  doc.text('Ps. Thomas Appiah (District Overseer)', 120, sigY + 10);
-
-  // Footer Note
-  doc.setFontSize(7);
-  doc.setTextColor(150, 150, 150);
-  doc.text(
-    `Buoho District CHMS — Generated on ${new Date().toLocaleString()} — Official Church Record`,
-    105,
-    285,
-    { align: 'center' }
-  );
-
-  // Trigger real file download
-  const sanitizedFilename = `Buoho_CHMS_${report.returnNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-  doc.save(sanitizedFilename);
+  if (cachedLogoSrc === src && cachedLogoDataUrl) return;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 160;
+      canvas.height = 160;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, 160, 160);
+      ctx.drawImage(img, 4, 4, 152, 152);
+      cachedLogoDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      cachedLogoSrc = src;
+    } catch {
+      // ignore canvas errors
+    }
+  };
+  img.src = src;
 }
 
-export function generateWelfareEventPDF(welfare: WelfareEvent): void {
-  const doc = new jsPDF();
-  const navy = [15, 23, 42] as [number, number, number];
-  const gold = [212, 175, 55] as [number, number, number];
+if (typeof window !== 'undefined') {
+  preloadLogo(DEFAULT_LOGO);
+}
 
-  // Header Banner
-  doc.setFillColor(navy[0], navy[1], navy[2]);
-  doc.rect(0, 0, 210, 36, 'F');
-  doc.setFillColor(gold[0], gold[1], gold[2]);
-  doc.rect(0, 36, 210, 3, 'F');
+function drawHeader(doc: jsPDF, title: string, subtitle: string, settings: AppSettings) {
+  const width = doc.internal.pageSize.getWidth();
+  const logoSrc = settings.logoUrl || DEFAULT_LOGO;
+  preloadLogo(logoSrc);
+  const logoData = logoSrc.startsWith('data:image/') ? logoSrc : cachedLogoDataUrl;
+
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, width, 28, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(0, 28, width, 1.8, 'F');
+
+  const textX = logoData ? 35 : 14;
+  if (logoData) {
+    try {
+      doc.setFillColor(255, 255, 255);
+      doc.circle(22, 14, 9.2, 'F');
+      doc.addImage(logoData, 'JPEG', 14, 6, 16, 16);
+    } catch {
+      // fallback silently to text-only header
+    }
+  }
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('THE CHURCH OF PENTECOST — BUOHO DISTRICT', 105, 14, { align: 'center' });
+  doc.setFontSize(13);
+  doc.text(settings.organizationName.toUpperCase(), textX, 11);
 
-  doc.setFontSize(10);
-  doc.setTextColor(212, 175, 55);
-  doc.text(`OFFICERS WELFARE CONTRIBUTION REPORT: ${welfare.eventType.toUpperCase()}`, 105, 22, { align: 'center' });
-
-  doc.setFontSize(8);
-  doc.setTextColor(200, 200, 200);
-  doc.text(`Official Reconciled Welfare Statement — Status: ${welfare.status.toUpperCase()}`, 105, 29, { align: 'center' });
-
-  // Details
-  doc.setTextColor(15, 23, 42);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text(welfare.title, 14, 48);
-
-  doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(71, 85, 105);
+  doc.setFontSize(8.5);
+  doc.setTextColor(226, 232, 240);
+  doc.text(`${settings.areaName} • ${settings.districtName}`, textX, 17);
 
-  doc.text(`Recipient: ${welfare.recipient}`, 14, 56);
-  doc.text(`Declared Total: GH₵ ${welfare.declaredTotal?.toLocaleString() || 'N/A'}`, 120, 56);
-  doc.text(`Date Recorded: ${welfare.createdAt}`, 14, 62);
-  doc.text(`Calculated Total: GH₵ ${welfare.calculatedTotal.toLocaleString()}`, 120, 62);
-  doc.text(`Payment Details: ${welfare.paymentInfo}`, 14, 68);
-  doc.text(`Reconciliation: ${welfare.reconciled ? 'RECONCILED (Match)' : `Discrepancy (GH₵ ${welfare.difference})`}`, 120, 68);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(...GOLD);
+  doc.text(title, textX, 24);
 
-  const tableRows = welfare.contributions.map((c, i) => [
-    (i + 1).toString(),
-    c.contributorName,
-    c.matchedOfficerName ? `${c.matchedOfficerName} (${c.matchedLocalAssembly || 'District'})` : 'External / Member',
-    c.matchStatus,
-    `GH₵ ${c.amount.toFixed(2)}`,
-    c.paymentStatus,
-  ]);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(226, 232, 240);
+  doc.text(subtitle, width - 14, 24, { align: 'right' });
+}
+
+function drawFooter(doc: jsPDF, settings: AppSettings) {
+  const pageCount = doc.getNumberOfPages();
+  const width = doc.internal.pageSize.getWidth();
+  const height = doc.internal.pageSize.getHeight();
+
+  for (let i = 1; i <= pageCount; i++) {
+    doc.setPage(i);
+    doc.setDrawColor(226, 232, 240);
+    doc.line(14, height - 13, width - 14, height - 13);
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `${settings.districtName} CHMS • Generated ${new Date().toLocaleDateString()} • Confidential Church Record`,
+      14,
+      height - 8
+    );
+    doc.text(`Page ${i} of ${pageCount}`, width - 14, height - 8, { align: 'right' });
+  }
+}
+
+export function generateOfficersDirectoryPdf(officers: ChurchOfficer[], filterLabel = 'All Assemblies') {
+  const settings = storageService.getSettings();
+  const doc = new jsPDF({ orientation: 'landscape' });
+  drawHeader(doc, 'Church Officers Directory', filterLabel, settings);
 
   autoTable(doc, {
-    startY: 74,
-    head: [['#', 'Contributor Name', 'Officer Directory Match', 'Status', 'Amount', 'Payment']],
-    body: tableRows,
-    theme: 'grid',
-    headStyles: {
-      fillColor: navy,
-      textColor: [255, 255, 255],
-      fontSize: 8,
-      fontStyle: 'bold',
-    },
-    styles: {
-      fontSize: 8,
-      cellPadding: 3.5,
-    },
-    alternateRowStyles: {
-      fillColor: [248, 250, 252],
-    },
+    startY: 36,
+    head: [['Name', 'Role', 'Assembly', 'Phone', 'Status', 'Verification']],
+    body: officers.map((o) => [
+      o.fullName,
+      o.officerRole,
+      o.localAssemblyName,
+      o.phone || '—',
+      o.status,
+      o.verificationStatus,
+    ]),
+    headStyles: { fillColor: BLUE, fontSize: 8.5 },
+    bodyStyles: { fontSize: 8 },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
   });
 
-  const finalY = (doc as any).lastAutoTable?.finalY || 180;
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'bold');
-  doc.text(`TOTAL RECONCILED AMOUNT: GH₵ ${welfare.calculatedTotal.toFixed(2)}`, 14, finalY + 10);
+  drawFooter(doc, settings);
+  doc.save(`${settings.districtCode || 'district'}-officers-directory.pdf`);
+}
 
-  const filename = `Buoho_Welfare_${welfare.eventType}_${welfare.recipient.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
-  doc.save(filename);
+export function generateWelfareEventPdf(event: WelfareEvent) {
+  const settings = storageService.getSettings();
+  const doc = new jsPDF();
+  drawHeader(doc, 'Officers Welfare Reconciliation Sheet', `Status: ${event.status}`, settings);
+
+  const sym = settings.currencySymbol || 'GH₵';
+  const declaredStr = event.declaredTotal !== null ? `${sym} ${event.declaredTotal.toLocaleString()}` : 'Not declared';
+  const reconLabel =
+    event.declaredTotal === null
+      ? 'No Declared Total'
+      : event.reconciled
+      ? 'Reconciled'
+      : `Difference: ${sym} ${event.difference.toLocaleString()}`;
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(9.5);
+  doc.setFont('helvetica', 'bold');
+  doc.text(event.title, 14, 38);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(`Event Type: ${event.eventType}   |   Recipient: ${event.recipient || '—'}`, 14, 44);
+  doc.text(`Declared Total: ${declaredStr}   |   Calculated Total: ${sym} ${event.calculatedTotal.toLocaleString()}   |   ${reconLabel}`, 14, 50);
+
+  autoTable(doc, {
+    startY: 57,
+    head: [['Contributor', 'Matched Officer', 'Assembly', `Amount (${sym})`, 'Match', 'Payment Status']],
+    body: event.contributions.map((c) => [
+      c.contributorName,
+      c.matchedOfficerName || (c.isJoint ? 'Joint (unsplit)' : 'Unmatched'),
+      c.matchedLocalAssembly || '—',
+      c.amount.toLocaleString(),
+      c.matchStatus,
+      c.paymentStatus,
+    ]),
+    headStyles: { fillColor: BLUE, fontSize: 8 },
+    bodyStyles: { fontSize: 7.5 },
+  });
+
+  drawFooter(doc, settings);
+  doc.save(`welfare-${event.id}.pdf`);
+}
+
+export function generateReturnPdf(ret: ReportReturn) {
+  const settings = storageService.getSettings();
+  const doc = new jsPDF();
+  drawHeader(doc, ret.title, `${ret.returnNumber} • Status: ${ret.status}`, settings);
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(9);
+  doc.text(`Period: ${ret.period}`, 14, 39);
+  doc.text(`Scope: ${ret.localAssemblyName || ret.districtName}`, 14, 45);
+  doc.text(`Submitted By: ${ret.submittedBy} (${ret.submittedRole})`, 14, 51);
+  doc.text(`Approval Status: ${ret.status}${ret.approvedBy ? ` (by ${ret.approvedBy})` : ''}`, 14, 57);
+
+  const sym = settings.currencySymbol || 'GH₵';
+  autoTable(doc, {
+    startY: 64,
+    head: [['Metric', 'Recorded Value']],
+    body: [
+      ['Total Recorded Members', String(ret.dataSummary.totalMembers)],
+      ['New Converts', String(ret.dataSummary.newConverts)],
+      ['Transfers In', String(ret.dataSummary.transfersIn)],
+      ['Transfers Out', String(ret.dataSummary.transfersOut)],
+      ['Active Officers', String(ret.dataSummary.officersCount)],
+      ['Average Recorded Attendance', String(ret.dataSummary.attendanceAverage)],
+      [`Recorded Welfare / Finance Total`, `${sym} ${ret.dataSummary.totalWelfareOrFinance.toLocaleString()}`],
+    ],
+    headStyles: { fillColor: BLUE, fontSize: 9 },
+    bodyStyles: { fontSize: 8.5 },
+  });
+
+  const finalY = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 130;
+  if (ret.dataSummary.notes) {
+    doc.setFontSize(8.5);
+    doc.text('Notes:', 14, finalY + 10);
+    doc.setFontSize(8);
+    doc.text(doc.splitTextToSize(ret.dataSummary.notes, 180), 14, finalY + 16);
+  }
+
+  // Dynamic signature lines (never hardcoded person unless set in district settings)
+  const sigY = Math.min(250, finalY + 40);
+  doc.setDrawColor(148, 163, 184);
+  doc.line(14, sigY, 80, sigY);
+  doc.line(120, sigY, 190, sigY);
+  doc.setFontSize(7.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(settings.pastorName ? `${settings.pastorName} — District Pastor` : 'District Pastor Signature', 14, sigY + 5);
+  doc.text(settings.clerkName ? `${settings.clerkName} — District Secretary` : 'District Secretary Signature', 120, sigY + 5);
+
+  drawFooter(doc, settings);
+  doc.save(`${ret.returnNumber || ret.id}.pdf`);
+}
+
+export function generateVisitationReportPdf(records: VisitationRecord[], label = 'District Visitation Report') {
+  const settings = storageService.getSettings();
+  const doc = new jsPDF({ orientation: 'landscape' });
+  drawHeader(doc, label, `${records.length} visit record(s)`, settings);
+
+  autoTable(doc, {
+    startY: 36,
+    head: [['Date', 'Assembly', 'Household / Member', 'Purpose', 'Team', 'Follow-Up', 'Summary']],
+    body: records.map((r) => [
+      r.visitDate,
+      r.localAssemblyName,
+      r.householdName || r.memberName || '—',
+      r.purpose,
+      r.teamMembers.join(', ') || '—',
+      r.followUpRequired ? `Yes${r.nextVisitDate ? ` (${r.nextVisitDate})` : ''}` : 'No',
+      r.summary,
+    ]),
+    headStyles: { fillColor: BLUE, fontSize: 8 },
+    bodyStyles: { fontSize: 7.5 },
+  });
+
+  drawFooter(doc, settings);
+  doc.save(`visitation-report-${new Date().toISOString().slice(0, 10)}.pdf`);
+}
+
+export function generateFinanceAuditPdf(
+  transactions: FinancialTransaction[],
+  tithes: TitheRecord[],
+  periodLabel: string
+) {
+  const settings = storageService.getSettings();
+  const sym = settings.currencySymbol || 'GH₵';
+  const doc = new jsPDF();
+  drawHeader(doc, 'Financial & Tithe Audit Sheet', periodLabel, settings);
+
+  const totalInc = transactions.filter((t) => t.type === 'Income').reduce((s, t) => s + t.amount, 0);
+  const totalExp = transactions.filter((t) => t.type === 'Expense').reduce((s, t) => s + t.amount, 0);
+  const totalTithe = tithes.reduce((s, t) => s + t.amount, 0);
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Recorded Income: ${sym} ${totalInc.toLocaleString()}   |   Expenses: ${sym} ${totalExp.toLocaleString()}   |   Net: ${sym} ${(totalInc - totalExp).toLocaleString()}`, 14, 38);
+  doc.text(`Recorded Tithes: ${sym} ${totalTithe.toLocaleString()} (${tithes.length} receipt(s))`, 14, 44);
+
+  autoTable(doc, {
+    startY: 50,
+    head: [['Ref', 'Date', 'Assembly', 'Type', 'Category', `Amount (${sym})`, 'Status']],
+    body: transactions.map((t) => [
+      t.referenceNumber,
+      t.date,
+      t.localAssemblyName || settings.districtName,
+      t.type,
+      t.categoryName,
+      t.amount.toLocaleString(),
+      t.verificationStatus,
+    ]),
+    headStyles: { fillColor: BLUE, fontSize: 7.5 },
+    bodyStyles: { fontSize: 7 },
+  });
+
+  drawFooter(doc, settings);
+  doc.save(`finance-audit-${new Date().toISOString().slice(0, 10)}.pdf`);
+}
+
+export function generateTemplatePdf(title: string, header: string, fields: { label: string; value: string }[]) {
+  const settings = storageService.getSettings();
+  const doc = new jsPDF();
+  drawHeader(doc, header || title, title, settings);
+
+  autoTable(doc, {
+    startY: 38,
+    head: [['Field', 'Entry']],
+    body: fields.map((f) => [f.label, f.value || '—']),
+    headStyles: { fillColor: BLUE, fontSize: 8.5 },
+    bodyStyles: { fontSize: 8.5 },
+    columnStyles: { 0: { cellWidth: 60, fontStyle: 'bold' } },
+  });
+
+  drawFooter(doc, settings);
+  doc.save(`${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`);
 }

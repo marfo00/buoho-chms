@@ -1,242 +1,116 @@
-import React from 'react';
-import { useAuth } from '../../context/AuthContext';
+import React, { useEffect, useState } from 'react';
+import { ClipboardPlus, AlertTriangle, Home, Users, ShieldCheck, Building2, UserCog, ArrowRight } from 'lucide-react';
 import { storageService } from '../../services/storageService';
-import {
-  Users,
-  ShieldCheck,
-  Church,
-  CalendarCheck,
-  UserCog,
-  HeartHandshake,
-  FileText,
-  History,
-  TrendingUp,
-  ArrowUpRight,
-  Eye,
-  CheckCircle2,
-} from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
-interface DashboardProps {
-  onNavigate: (tab: string) => void;
-}
+export const SuperadminDashboard: React.FC<{ onNavigate: (tab: string) => void }> = ({ onNavigate }) => {
+  const { currentUser } = useAuth();
+  const [, setTick] = useState(0);
 
-export const SuperadminDashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
-  const { currentUser, switchPerspective } = useAuth();
-  const members = storageService.getMembers();
-  const officers = storageService.getOfficers();
+  useEffect(() => {
+    const reload = () => setTick((t) => t + 1);
+    window.addEventListener('chms-data-updated', reload);
+    return () => window.removeEventListener('chms-data-updated', reload);
+  }, []);
+
   const assemblies = storageService.getAssemblies();
-  const users = storageService.getUsers();
+  const officers = storageService.getOfficers();
+  const flaggedOfficers = officers.filter((o) => o.verificationIssues && o.verificationIssues.length > 0).length;
+  const households = storageService.getHouseholds();
+  const members = storageService.getMembers();
   const returns = storageService.getReturns();
-  const auditLogs = storageService.getAuditLogs().slice(0, 5);
-
-  const newConverts = members.filter((m) => m.membershipStatus === 'New Convert').length;
+  const settings = storageService.getSettings();
 
   return (
-    <div className="space-y-6">
-      {/* Welcome Banner */}
-      <div className="bg-gradient-to-r from-[#0B132B] via-[#101D42] to-[#0B132B] rounded-2xl p-6 md:p-8 text-white shadow-lg border border-slate-800 relative overflow-hidden">
-        <div className="absolute right-0 top-0 bottom-0 w-96 bg-amber-500/10 blur-3xl pointer-events-none"></div>
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-400 text-xs font-bold uppercase tracking-wider mb-3">
-              <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-              Superadmin Executive Console
-            </div>
-            <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
-              Welcome, {currentUser?.name}
-            </h1>
-            <p className="text-xs md:text-sm text-slate-300 mt-1 max-w-xl">
-              System-wide administrative control, security governance, and multi-assembly oversight across Buoho District.
-            </p>
-          </div>
-
-          {/* Perspective quick switcher */}
-          <div className="bg-slate-900/80 p-4 rounded-xl border border-slate-700/80 shrink-0">
-            <div className="text-xs font-bold text-amber-400 flex items-center gap-1.5 mb-2">
-              <Eye className="w-3.5 h-3.5" />
-              <span>Simulate Role Perspective</span>
-            </div>
-            <div className="flex flex-wrap gap-2 text-xs">
-              <button
-                onClick={() => switchPerspective('district_pastor')}
-                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-medium transition-all cursor-pointer"
-              >
-                District Pastor
-              </button>
-              <button
-                onClick={() => switchPerspective('district_clerk')}
-                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-medium transition-all cursor-pointer"
-              >
-                Secretariat
-              </button>
-              <button
-                onClick={() => switchPerspective('local_presiding_elder', 'loc-buoho-central')}
-                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-medium transition-all cursor-pointer"
-              >
-                Local Assembly
-              </button>
-            </div>
-          </div>
+    <div className="space-y-5">
+      <div className="bg-[#0B1B4F] text-white rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-widest text-[#F8C300]">
+            {settings.districtName} &middot; Superadmin
+          </p>
+          <h2 className="text-xl sm:text-2xl font-bold mt-1">Welcome, {currentUser?.name}</h2>
+          <p className="text-xs text-slate-300 mt-1">All figures below are computed live from stored system records.</p>
         </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('collection')}
+          className="h-11 px-5 bg-[#F8C300] hover:bg-[#E0B000] text-[#0B1B4F] font-bold text-xs rounded-xl inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <ClipboardPlus className="w-4 h-4" /> Start House-to-House Collection
+        </button>
       </div>
 
-      {/* System Metrics Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Members</span>
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-              <Users className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-3xl font-extrabold text-slate-900">{members.length}</div>
-            <div className="text-xs text-emerald-600 font-semibold flex items-center gap-1 mt-1">
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>+{newConverts} new converts recorded</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Church Officers</span>
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-3xl font-extrabold text-slate-900">{officers.length}</div>
-            <div className="text-xs text-slate-500 font-medium mt-1">
-              Across {assemblies.length} local assemblies
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Local Assemblies</span>
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-              <Church className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-3xl font-extrabold text-slate-900">{assemblies.length}</div>
-            <div className="text-xs text-slate-500 font-medium mt-1">
-              Buoho District Headquarters
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">System Users (IT)</span>
-            <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
-              <UserCog className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-3xl font-extrabold text-slate-900">{users.length}</div>
-            <div className="text-xs text-purple-700 font-semibold mt-1">
-              Active login credentials
-            </div>
-          </div>
-        </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: 'Local Assemblies', value: assemblies.length, icon: Building2, tab: 'locals' },
+          { label: 'Recorded Households', value: households.length, icon: Home, tab: 'households' },
+          { label: 'Recorded Members', value: members.length, icon: Users, tab: 'members' },
+          { label: 'Imported Officers', value: officers.length, icon: ShieldCheck, tab: 'officers' },
+        ].map((kpi) => {
+          const Icon = kpi.icon;
+          return (
+            <button
+              key={kpi.label}
+              type="button"
+              onClick={() => onNavigate(kpi.tab)}
+              className="bg-white border border-slate-200 hover:border-[#12307D] rounded-2xl p-5 text-left transition-colors cursor-pointer"
+            >
+              <Icon className="w-4 h-4 text-[#12307D] mb-2" />
+              <div className="text-2xl font-bold text-slate-900 tabular-nums">{kpi.value}</div>
+              <div className="text-xs text-slate-500 mt-0.5">{kpi.label}</div>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Assembly Breakdown & Audit Logs Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Assembly Status Card */}
-        <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="font-bold text-slate-900 text-base">Local Assembly Distribution</h3>
-              <p className="text-xs text-slate-500">Summary counts of members and certified officers</p>
-            </div>
-            <button
-              onClick={() => onNavigate('locals')}
-              className="text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1 cursor-pointer"
-            >
-              <span>Manage Locals</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+      {flaggedOfficers > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              <strong>{flaggedOfficers} officer record(s)</strong> require data verification (malformed phone formats, suspect role/gender labels, or missing verified contacts).
+            </span>
           </div>
+          <button type="button" onClick={() => onNavigate('officers')} className="font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer">
+            Review now <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
-          <div className="divide-y divide-slate-100">
-            {assemblies.map((assembly) => {
-              const assOfficers = officers.filter((o) => o.localAssemblyId === assembly.id).length;
-              const assMembers = members.filter((m) => m.localAssemblyId === assembly.id).length;
-              return (
-                <div key={assembly.id} className="py-3.5 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-xs">
-                      {assembly.code.split('-')[0]}
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-slate-900">{assembly.name}</div>
-                      <div className="text-xs text-slate-500">
-                        Presiding: <span className="font-medium text-slate-700">{assembly.presidingElderName}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-6 text-right">
-                    <div>
-                      <div className="text-sm font-extrabold text-slate-900">{assOfficers}</div>
-                      <div className="text-[11px] text-slate-500">Officers</div>
-                    </div>
-                    <div>
-                      <div className="text-sm font-extrabold text-slate-900">{assMembers}</div>
-                      <div className="text-[11px] text-slate-500">Members</div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2.5">
+          <h3 className="text-sm font-bold text-slate-900">Quick Administrative Actions</h3>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <button type="button" onClick={() => onNavigate('users')} className="p-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-left font-semibold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
+              <UserCog className="w-4 h-4 text-[#12307D]" /> User Accounts
+            </button>
+            <button type="button" onClick={() => onNavigate('settings')} className="p-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-left font-semibold text-slate-800 cursor-pointer">
+              Settings &amp; Backup
+            </button>
+            <button type="button" onClick={() => onNavigate('visitation')} className="p-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-left font-semibold text-slate-800 cursor-pointer">
+              Visitation (DVMS)
+            </button>
+            <button type="button" onClick={() => onNavigate('finance')} className="p-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-left font-semibold text-slate-800 cursor-pointer">
+              Finance &amp; Tithe
+            </button>
           </div>
         </div>
 
-        {/* Security & Audit Feed */}
-        <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs flex flex-col">
-          <div className="flex items-center justify-between mb-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5">
+          <h3 className="text-sm font-bold text-slate-900">Returns Pipeline</h3>
+          <div className="grid grid-cols-3 gap-3 mt-3 text-center">
             <div>
-              <h3 className="font-bold text-slate-900 text-base">Audit Trail</h3>
-              <p className="text-xs text-slate-500">Recent administrative operations</p>
+              <div className="text-xl font-bold tabular-nums">{returns.filter((r) => r.status === 'Draft').length}</div>
+              <div className="text-[11px] text-slate-500">Draft</div>
             </div>
-            <button
-              onClick={() => onNavigate('audit')}
-              className="text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer"
-            >
-              <History className="w-3.5 h-3.5" />
-              <span>Full Log</span>
-            </button>
-          </div>
-
-          <div className="space-y-3 flex-1 overflow-y-auto">
-            {auditLogs.map((log) => (
-              <div key={log.id} className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs">
-                <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
-                  <span className="font-bold text-slate-800">{log.userName}</span>
-                  <span>{log.timestamp.split(' ')[1] || log.timestamp}</span>
-                </div>
-                <p className="text-slate-700 leading-snug">{log.details}</p>
-                <div className="mt-1.5 flex items-center gap-1.5">
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-white border border-slate-200 text-slate-600">
-                    {log.module}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-slate-100">
-            <button
-              onClick={() => onNavigate('users')}
-              className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <UserCog className="w-4 h-4" />
-              <span>Manage User Accounts &amp; Permissions</span>
-            </button>
+            <div>
+              <div className="text-xl font-bold tabular-nums text-[#12307D]">{returns.filter((r) => r.status === 'Submitted').length}</div>
+              <div className="text-[11px] text-slate-500">Submitted</div>
+            </div>
+            <div>
+              <div className="text-xl font-bold tabular-nums text-emerald-700">{returns.filter((r) => r.status === 'Approved').length}</div>
+              <div className="text-[11px] text-slate-500">Approved</div>
+            </div>
           </div>
         </div>
       </div>

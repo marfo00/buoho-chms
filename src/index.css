@@ -1,16 +1,48 @@
 @import "tailwindcss";
 
+@theme {
+  /* Official Church of Pentecost Inspired Palette */
+  --color-cop-deep: #0B1B4F;
+  --color-cop-primary: #12307D;
+  --color-cop-secondary: #1D4ED8;
+  --color-cop-gold: #F8C300;
+  --color-cop-gold-hover: #E0B000;
+  --color-cop-red: #C62828;
+  --color-cop-canvas: #F6F8FB;
+  --color-cop-border: #E2E8F0;
+
+  /* Typography */
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
+    font-family: var(--font-sans);
   }
-  
+
   body {
+    background-color: var(--color-cop-canvas);
+    color: #0f172a;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     touch-action: manipulation;
   }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
 /* Custom refined scrollbars for dense administrative tables */
@@ -45,4 +77,13 @@
 
 .animate-fadeIn {
   animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeIn {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
 }

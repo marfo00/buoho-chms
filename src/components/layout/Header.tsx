@@ -1,151 +1,153 @@
 import React, { useState } from 'react';
+import { Menu, Search, X, Wifi, WifiOff, ClipboardPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { ChurchLogo } from '../common/ChurchLogo';
+import { ROLE_LABELS } from '../../lib/permissions';
 import { PersonAvatar } from '../common/PersonAvatar';
-import { Search, Bell, MapPin, Menu, X, Calendar, User, Shield } from 'lucide-react';
+import { ChurchLogo } from '../common/ChurchLogo';
+import { storageService } from '../../services/storageService';
 
 interface HeaderProps {
   title: string;
-  subtitle?: string;
-  onSearch?: (term: string) => void;
-  onToggleMobileMenu?: () => void;
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  onOpenMobileMenu: () => void;
+  onQuickCollect?: () => void;
+  isOnline: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   title,
-  subtitle,
-  onSearch,
-  onToggleMobileMenu,
+  searchQuery,
+  onSearchChange,
+  onOpenMobileMenu,
+  onQuickCollect,
+  isOnline,
 }) => {
-  const { effectivePortal, effectiveJurisdiction, effectiveAssemblyName, currentUser } = useAuth();
+  const { currentUser, effectiveRole, effectiveAssemblyName, hasPermission } = useAuth();
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [settings, setSettings] = useState(() => storageService.getSettings());
 
-  const getJurisdictionBadge = () => {
-    if (effectiveJurisdiction === 'global') {
-      return {
-        label: 'Global Admin',
-        color: 'bg-purple-50 text-purple-700 border-purple-200',
-      };
-    }
-    if (effectiveJurisdiction === 'district') {
-      return {
-        label: 'Buoho District',
-        color: 'bg-amber-50 text-amber-800 border-amber-200',
-      };
-    }
-    return {
-      label: effectiveAssemblyName ? effectiveAssemblyName.replace(' Assembly', '') : 'Local Assembly',
-      color: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-    };
-  };
-
-  const badge = getJurisdictionBadge();
+  React.useEffect(() => {
+    const reload = () => setSettings(storageService.getSettings());
+    window.addEventListener('chms-data-updated', reload);
+    return () => window.removeEventListener('chms-data-updated', reload);
+  }, []);
 
   return (
-    <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 py-3.5 sticky top-0 z-20 shadow-xs">
-      <div className="flex items-center justify-between gap-3">
-        {/* Left: Hamburger menu (mobile & tablet) & Title */}
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          {onToggleMobileMenu && (
-            <button
-              onClick={onToggleMobileMenu}
-              className="lg:hidden p-2 -ml-1 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer shrink-0"
-              aria-label="Open navigation menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-          )}
-
+    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
+      <div className="h-15 px-3 sm:px-6 flex items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onOpenMobileMenu}
+            className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+            aria-label="Open menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
           <div className="lg:hidden shrink-0">
-            <ChurchLogo size={32} />
+            <ChurchLogo
+              size="sm"
+              label={settings.logoLabel || settings.districtName}
+              customLogoUrl={settings.logoUrl}
+            />
           </div>
-
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base sm:text-lg lg:text-xl font-bold text-slate-900 tracking-tight truncate">
-                {title}
-              </h2>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-semibold border ${badge.color} shrink-0`}
-              >
-                <MapPin className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                <span className="truncate max-w-[120px] sm:max-w-none">{badge.label}</span>
-              </span>
-            </div>
-            {subtitle && (
-              <p className="hidden sm:block text-[11px] text-slate-500 mt-0.5 truncate">
-                {subtitle}
-              </p>
-            )}
+            <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate leading-tight">
+              {title}
+            </h1>
+            <p className="text-[11px] text-slate-500 truncate">
+              {effectiveAssemblyName || settings.districtName} &middot; {ROLE_LABELS[effectiveRole]}
+            </p>
           </div>
         </div>
 
-        {/* Right Controls */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Desktop Search */}
-          <div className="relative hidden lg:block w-48 xl:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Desktop & Tablet search */}
+          <div className="hidden md:flex items-center relative w-52 xl:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
             <input
-              type="text"
-              placeholder="Search records, members..."
-              onChange={(e) => onSearch && onSearch(e.target.value)}
-              className="w-full pl-8.5 pr-3 py-1.5 bg-slate-50 border border-slate-200/90 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Search current view..."
+              aria-label="Search current view"
+              className="w-full h-9 pl-8.5 pr-7 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#12307D]/15 focus:border-[#12307D]"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                className="absolute right-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          {/* Mobile/Tablet search toggle */}
+          {/* Mobile search toggle */}
           <button
-            onClick={() => setMobileSearchOpen(!mobileSearchOpen)}
-            className="lg:hidden p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
-            aria-label="Search"
+            type="button"
+            onClick={() => setMobileSearchOpen((v) => !v)}
+            className="md:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer"
+            aria-label="Toggle search"
           >
             <Search className="w-4 h-4" />
           </button>
 
-          {/* Calendar date tag for tablet/desktop */}
-          <div className="hidden xl:flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl font-medium">
-            <Calendar className="w-3.5 h-3.5 text-amber-600" />
-            <span>
-              {new Date().toLocaleDateString('en-US', {
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric',
-              })}
-            </span>
-          </div>
+          {/* Connectivity indicator */}
+          <span
+            title={isOnline ? 'Online' : 'Offline — records save locally'}
+            className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-lg ${
+              isOnline ? 'text-emerald-700' : 'text-amber-700'
+            }`}
+          >
+            {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+            {isOnline ? 'Online' : 'Offline'}
+          </span>
 
-          {/* User Avatar & Name */}
-          <div className="flex items-center gap-2 pl-2 sm:pl-3 border-l border-slate-200/80">
-            <PersonAvatar
-              photoUrl={currentUser?.avatar}
-              name={currentUser?.name || 'User'}
-              role={currentUser?.role}
-              size="sm"
-            />
-            <div className="hidden lg:block text-left leading-tight">
-              <div className="text-xs font-bold text-slate-900 truncate max-w-[130px]">
-                {currentUser?.name}
-              </div>
-              <div className="text-[10px] text-slate-500 font-semibold capitalize truncate max-w-[130px]">
-                {currentUser?.role.replace(/_/g, ' ')}
-              </div>
-            </div>
+          {hasPermission('households.create') && onQuickCollect && (
+            <button
+              type="button"
+              onClick={onQuickCollect}
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 bg-[#0B1B4F] hover:bg-[#12307D] text-white text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ClipboardPlus className="w-3.5 h-3.5 text-[#F8C300]" />
+              Collect
+            </button>
+          )}
+
+          <div className="hidden xl:flex items-center gap-2 pl-2 border-l border-slate-200">
+            <PersonAvatar name={currentUser?.name || 'User'} size="xs" />
           </div>
         </div>
       </div>
 
-      {/* Expandable Mobile Search Bar */}
+      {/* Mobile expandable search */}
       {mobileSearchOpen && (
-        <div className="mt-2.5 pt-2 border-t border-slate-100 md:hidden animate-fadeIn">
+        <div className="md:hidden px-3 pb-3 animate-fadeIn">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
-              type="text"
+              type="search"
               autoFocus
-              placeholder="Search members, officers, records..."
-              onChange={(e) => onSearch && onSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Search current view..."
+              className="w-full h-10 pl-9 pr-9 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-[#12307D]"
             />
+            <button
+              type="button"
+              onClick={() => {
+                onSearchChange('');
+                setMobileSearchOpen(false);
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 cursor-pointer"
+              aria-label="Close search"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}

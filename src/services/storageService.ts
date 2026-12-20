@@ -1,613 +1,892 @@
 import {
-  ChurchOfficer,
-  LocalAssembly,
-  Member,
-  ReportReturn,
-  User,
-  WelfareEvent,
+  AppSettings,
+  AttendanceEntry,
   AttendanceRecord,
   AuditLog,
+  ChurchOfficer,
+  DocumentRecord,
+  FinanceCategory,
+  FinancialTransaction,
+  FollowUpTask,
+  Household,
+  HouseholdMemberLink,
+  LocalAssembly,
+  Member,
+  Ministry,
+  MinistryMember,
+  MinutesRecord,
+  ReportReturn,
+  ReportTemplate,
+  SyncQueueItem,
+  TitheRecord,
+  User,
+  VisitationPlan,
+  VisitationRecord,
+  WelfareEvent,
 } from '../types/chms';
 import {
   INITIAL_ASSEMBLIES,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_MEMBERS,
-  INITIAL_OFFICERS,
-  INITIAL_RETURNS,
-  INITIAL_USERS,
-  INITIAL_WELFARE_EVENTS,
   INITIAL_ATTENDANCE,
-} from '../data/mockData';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+  INITIAL_AUDIT_LOGS,
+  INITIAL_FINANCE_CATEGORIES,
+  INITIAL_MEMBERS,
+  INITIAL_MINISTRIES,
+  INITIAL_OFFICERS,
+  INITIAL_REPORT_TEMPLATES,
+  INITIAL_RETURNS,
+  INITIAL_SETTINGS,
+  INITIAL_WELFARE_EVENTS,
+} from '../data/seedData';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { indexedDbService } from './indexedDbService';
+
+const KEYS = {
+  SETTINGS: 'chms_v2_settings',
+  ASSEMBLIES: 'chms_v2_assemblies',
+  OFFICERS: 'chms_v2_officers',
+  HOUSEHOLDS: 'chms_v2_households',
+  HOUSEHOLD_LINKS: 'chms_v2_household_links',
+  MEMBERS: 'chms_v2_members',
+  MINISTRIES: 'chms_v2_ministries',
+  MINISTRY_MEMBERS: 'chms_v2_ministry_members',
+  ATTENDANCE: 'chms_v2_attendance',
+  ATTENDANCE_ENTRIES: 'chms_v2_attendance_entries',
+  VISITATION_PLANS: 'chms_v2_visitation_plans',
+  VISITATION_RECORDS: 'chms_v2_visitation_records',
+  FOLLOW_UPS: 'chms_v2_follow_ups',
+  FINANCE_CATS: 'chms_v2_finance_cats',
+  TRANSACTIONS: 'chms_v2_transactions',
+  TITHE: 'chms_v2_tithe',
+  WELFARE: 'chms_v2_welfare',
+  RETURNS: 'chms_v2_returns',
+  MINUTES: 'chms_v2_minutes',
+  DOCUMENTS: 'chms_v2_documents',
+  TEMPLATES: 'chms_v2_templates',
+  AUDIT: 'chms_v2_audit',
+};
+
+const emitUpdate = () => {
+  window.dispatchEvent(new CustomEvent('chms-data-updated'));
+};
+
+const makeId = (prefix: string) =>
+  `${prefix}-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10)}`;
 
 class StorageService {
-  private users: User[] = [];
-  private officers: ChurchOfficer[] = [];
-  private members: Member[] = [];
-  private assemblies: LocalAssembly[] = [];
-  private welfareEvents: WelfareEvent[] = [];
-  private returns: ReportReturn[] = [];
-  private attendance: AttendanceRecord[] = [];
-  private auditLogs: AuditLog[] = [];
+  private initialized = false;
+  public lastSyncError: string | null = null;
+  public lastSyncedAt: string | null = null;
 
-  constructor() {
-    this.init();
-    if (isSupabaseConfigured() && supabase) {
-      this.syncFromSupabase();
-    }
-  }
-
-  private init() {
+  private getItem<T>(key: string, fallback: T): T {
     try {
-      const storedUsers = localStorage.getItem('chms_users');
-      this.users = storedUsers ? JSON.parse(storedUsers) : INITIAL_USERS;
-
-      const storedOfficers = localStorage.getItem('chms_officers');
-      if (storedOfficers) {
-        try {
-          const parsed = JSON.parse(storedOfficers);
-          if (Array.isArray(parsed) && parsed.length >= INITIAL_OFFICERS.length) {
-            // Check if photoUrls are populated
-            const hasPhotos = parsed.some((o: ChurchOfficer) => Boolean(o.photoUrl));
-            this.officers = hasPhotos ? parsed : INITIAL_OFFICERS;
-          } else {
-            // Merge custom added officers with new baseline officers
-            const existingIds = new Set(parsed.map((o: ChurchOfficer) => o.id));
-            const merged = [...INITIAL_OFFICERS];
-            for (const off of parsed) {
-              if (!INITIAL_OFFICERS.some((io) => io.id === off.id)) {
-                merged.push(off);
-              }
-            }
-            merged.sort((a, b) => a.fullName.localeCompare(b.fullName));
-            this.officers = merged;
-            this.save('chms_officers', this.officers);
-          }
-        } catch {
-          this.officers = INITIAL_OFFICERS;
-        }
-      } else {
-        this.officers = INITIAL_OFFICERS;
-        this.save('chms_officers', this.officers);
-      }
-
-      const storedMembers = localStorage.getItem('chms_members');
-      if (storedMembers) {
-        try {
-          const parsed = JSON.parse(storedMembers);
-          const hasPhotos = parsed.some((m: Member) => Boolean(m.photoUrl));
-          this.members = hasPhotos ? parsed : INITIAL_MEMBERS;
-        } catch {
-          this.members = INITIAL_MEMBERS;
-        }
-      } else {
-        this.members = INITIAL_MEMBERS;
-        this.save('chms_members', this.members);
-      }
-
-      this.assemblies = INITIAL_ASSEMBLIES;
-      this.save('chms_assemblies', this.assemblies);
-
-      const storedWelfare = localStorage.getItem('chms_welfare');
-      this.welfareEvents = storedWelfare ? JSON.parse(storedWelfare) : INITIAL_WELFARE_EVENTS;
-
-      const storedReturns = localStorage.getItem('chms_returns');
-      this.returns = storedReturns ? JSON.parse(storedReturns) : INITIAL_RETURNS;
-
-      const storedAttendance = localStorage.getItem('chms_attendance');
-      this.attendance = storedAttendance ? JSON.parse(storedAttendance) : INITIAL_ATTENDANCE;
-
-      const storedLogs = localStorage.getItem('chms_audit_logs');
-      this.auditLogs = storedLogs ? JSON.parse(storedLogs) : INITIAL_AUDIT_LOGS;
+      const raw = localStorage.getItem(key);
+      if (!raw) return fallback;
+      return JSON.parse(raw) as T;
     } catch {
-      this.users = INITIAL_USERS;
-      this.officers = INITIAL_OFFICERS;
-      this.members = INITIAL_MEMBERS;
-      this.assemblies = INITIAL_ASSEMBLIES;
-      this.welfareEvents = INITIAL_WELFARE_EVENTS;
-      this.returns = INITIAL_RETURNS;
-      this.attendance = INITIAL_ATTENDANCE;
-      this.auditLogs = INITIAL_AUDIT_LOGS;
+      return fallback;
     }
   }
 
-  // Asynchronous sync from Supabase if configured
-  async syncFromSupabase() {
-    if (!supabase || !isSupabaseConfigured()) return;
+  private setItem<T>(key: string, value: T): void {
     try {
-      const [membersRes, officersRes, assembliesRes, returnsRes] = await Promise.all([
-        supabase.from('members').select('*'),
-        supabase.from('church_officers').select('*'),
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (err) {
+      console.error(`Failed saving ${key}:`, err);
+    }
+  }
+
+  public init(): void {
+    if (this.initialized) return;
+    this.initialized = true;
+
+    // Seed ONLY when keys do not exist — NEVER overwrite existing user records
+    if (!localStorage.getItem(KEYS.SETTINGS)) this.setItem(KEYS.SETTINGS, INITIAL_SETTINGS);
+    if (!localStorage.getItem(KEYS.ASSEMBLIES)) this.setItem(KEYS.ASSEMBLIES, INITIAL_ASSEMBLIES);
+    if (!localStorage.getItem(KEYS.OFFICERS)) this.setItem(KEYS.OFFICERS, INITIAL_OFFICERS);
+    if (!localStorage.getItem(KEYS.HOUSEHOLDS)) this.setItem(KEYS.HOUSEHOLDS, [] as Household[]);
+    if (!localStorage.getItem(KEYS.HOUSEHOLD_LINKS)) this.setItem(KEYS.HOUSEHOLD_LINKS, [] as HouseholdMemberLink[]);
+    if (!localStorage.getItem(KEYS.MEMBERS)) this.setItem(KEYS.MEMBERS, INITIAL_MEMBERS);
+    if (!localStorage.getItem(KEYS.MINISTRIES)) this.setItem(KEYS.MINISTRIES, INITIAL_MINISTRIES);
+    if (!localStorage.getItem(KEYS.MINISTRY_MEMBERS)) this.setItem(KEYS.MINISTRY_MEMBERS, [] as MinistryMember[]);
+    if (!localStorage.getItem(KEYS.ATTENDANCE)) this.setItem(KEYS.ATTENDANCE, INITIAL_ATTENDANCE);
+    if (!localStorage.getItem(KEYS.ATTENDANCE_ENTRIES)) this.setItem(KEYS.ATTENDANCE_ENTRIES, [] as AttendanceEntry[]);
+    if (!localStorage.getItem(KEYS.VISITATION_PLANS)) this.setItem(KEYS.VISITATION_PLANS, [] as VisitationPlan[]);
+    if (!localStorage.getItem(KEYS.VISITATION_RECORDS)) this.setItem(KEYS.VISITATION_RECORDS, [] as VisitationRecord[]);
+    if (!localStorage.getItem(KEYS.FOLLOW_UPS)) this.setItem(KEYS.FOLLOW_UPS, [] as FollowUpTask[]);
+    if (!localStorage.getItem(KEYS.FINANCE_CATS)) this.setItem(KEYS.FINANCE_CATS, INITIAL_FINANCE_CATEGORIES);
+    if (!localStorage.getItem(KEYS.TRANSACTIONS)) this.setItem(KEYS.TRANSACTIONS, [] as FinancialTransaction[]);
+    if (!localStorage.getItem(KEYS.TITHE)) this.setItem(KEYS.TITHE, [] as TitheRecord[]);
+    if (!localStorage.getItem(KEYS.WELFARE)) this.setItem(KEYS.WELFARE, INITIAL_WELFARE_EVENTS);
+    if (!localStorage.getItem(KEYS.RETURNS)) this.setItem(KEYS.RETURNS, INITIAL_RETURNS);
+    if (!localStorage.getItem(KEYS.MINUTES)) this.setItem(KEYS.MINUTES, [] as MinutesRecord[]);
+    if (!localStorage.getItem(KEYS.DOCUMENTS)) this.setItem(KEYS.DOCUMENTS, [] as DocumentRecord[]);
+    if (!localStorage.getItem(KEYS.TEMPLATES)) this.setItem(KEYS.TEMPLATES, INITIAL_REPORT_TEMPLATES);
+    if (!localStorage.getItem(KEYS.AUDIT)) this.setItem(KEYS.AUDIT, INITIAL_AUDIT_LOGS);
+
+    if (isSupabaseConfigured()) {
+      void this.syncFromSupabase();
+    }
+  }
+
+  private async enqueueRemote(
+    entityType: SyncQueueItem['entityType'],
+    entityId: string,
+    operation: 'upsert' | 'delete',
+    payload: unknown
+  ) {
+    if (!isSupabaseConfigured()) return;
+    const item: SyncQueueItem = {
+      id: makeId('sync'),
+      idempotencyKey: `${entityType}:${entityId}:${operation}:${Date.now()}`,
+      entityType,
+      entityId,
+      operation,
+      payload,
+      status: 'pending',
+      attempts: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    await indexedDbService.enqueueSync(item);
+  }
+
+  public async testSupabaseConnection(): Promise<{ ok: boolean; message: string }> {
+    if (!isSupabaseConfigured() || !supabase) {
+      return { ok: false, message: 'Supabase URL or anon key is not configured in environment variables.' };
+    }
+    try {
+      const { error } = await supabase.from('local_assemblies').select('id').limit(1);
+      if (error) return { ok: false, message: error.message };
+      return { ok: true, message: 'Connected to Supabase successfully.' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : 'Connection failed.' };
+    }
+  }
+
+  public async syncFromSupabase(): Promise<{ ok: boolean; message: string }> {
+    if (!isSupabaseConfigured() || !supabase) {
+      return { ok: false, message: 'Supabase not configured — operating in local offline mode.' };
+    }
+    try {
+      const [
+        assembliesRes,
+        officersRes,
+        householdsRes,
+        membersRes,
+        attendanceRes,
+        welfareRes,
+        returnsRes,
+      ] = await Promise.all([
         supabase.from('local_assemblies').select('*'),
+        supabase.from('church_officers').select('*'),
+        supabase.from('households').select('*'),
+        supabase.from('members').select('*'),
+        supabase.from('attendance_records').select('*'),
+        supabase.from('welfare_events').select('*, welfare_contributions(*)'),
         supabase.from('report_returns').select('*'),
       ]);
 
-      if (membersRes.data && membersRes.data.length > 0) {
-        this.members = membersRes.data.map((m: any) => ({
-          id: m.id,
-          fullName: m.full_name,
-          gender: m.gender,
-          phone: m.phone || '',
-          email: m.email,
-          localAssemblyId: m.local_assembly_id,
-          localAssemblyName: m.local_assembly_name,
-          districtId: m.district_id,
-          membershipStatus: m.membership_status,
-          ageClass: m.age_class,
-          dateJoined: m.date_joined,
-          address: m.address || '',
-          occupation: m.occupation,
-          maritalStatus: m.marital_status,
-          waterBaptized: m.water_baptized,
-          holyGhostBaptized: m.holy_ghost_baptized,
-          communicant: m.communicant,
-          pastoralNotes: m.pastoral_notes,
-          lastVisited: m.last_visited,
-          followUpNeeded: m.follow_up_needed,
-        }));
-        this.save('chms_members', this.members);
+      const errors = [
+        assembliesRes.error,
+        officersRes.error,
+        householdsRes.error,
+        membersRes.error,
+        attendanceRes.error,
+        welfareRes.error,
+        returnsRes.error,
+      ].filter(Boolean);
+
+      if (errors.length > 0) {
+        this.lastSyncError = errors[0]!.message;
+        return { ok: false, message: `Sync warning: ${this.lastSyncError}` };
       }
+
+      if (assembliesRes.data && assembliesRes.data.length > 0) {
+        const mapped: LocalAssembly[] = assembliesRes.data.map((r: Record<string, unknown>) => ({
+          id: String(r.id),
+          name: String(r.name),
+          code: String(r.code || ''),
+          districtId: String(r.district_id || 'dist-buoho'),
+          districtName: String(r.district_name || 'Buoho District'),
+          location: String(r.location || ''),
+          community: r.community ? String(r.community) : undefined,
+          presidingElderName: String(r.presiding_elder_name || ''),
+          secretaryName: String(r.secretary_name || ''),
+          phone: String(r.phone || ''),
+          establishedYear: r.established_year ? Number(r.established_year) : undefined,
+          status: (r.status as LocalAssembly['status']) || 'Active',
+          verificationStatus: (r.verification_status as LocalAssembly['verificationStatus']) || 'Unverified',
+        }));
+        this.setItem(KEYS.ASSEMBLIES, mapped);
+      }
+
+      if (officersRes.data && officersRes.data.length > 0) {
+        const mapped: ChurchOfficer[] = officersRes.data.map((r: Record<string, unknown>) => ({
+          id: String(r.id),
+          fullName: String(r.full_name),
+          gender: (r.gender as 'Male' | 'Female') || 'Male',
+          phone: String(r.phone || ''),
+          email: r.email ? String(r.email) : undefined,
+          officerRole: (r.officer_role as ChurchOfficer['officerRole']) || 'Elder',
+          districtId: String(r.district_id || 'dist-buoho'),
+          districtName: String(r.district_name || 'Buoho District'),
+          localAssemblyId: String(r.local_assembly_id || ''),
+          localAssemblyName: String(r.local_assembly_name || ''),
+          status: (r.status as ChurchOfficer['status']) || 'Active',
+          dateOrdained: r.date_ordained ? String(r.date_ordained) : undefined,
+          photoUrl: r.photo_url ? String(r.photo_url) : undefined,
+          notes: r.notes ? String(r.notes) : undefined,
+          verificationStatus: (r.verification_status as ChurchOfficer['verificationStatus']) || 'Imported',
+          verificationIssues: Array.isArray(r.verification_issues) ? (r.verification_issues as string[]) : undefined,
+          dataOrigin: (r.data_origin as ChurchOfficer['dataOrigin']) || 'imported',
+        }));
+        this.setItem(KEYS.OFFICERS, mapped);
+      }
+
+      if (householdsRes.data && householdsRes.data.length > 0) {
+        const mapped: Household[] = householdsRes.data.map((r: Record<string, unknown>) => ({
+          id: String(r.id),
+          householdCode: String(r.household_code || r.id),
+          name: String(r.name),
+          districtId: String(r.district_id || 'dist-buoho'),
+          localAssemblyId: String(r.local_assembly_id || ''),
+          localAssemblyName: String(r.local_assembly_name || ''),
+          community: String(r.community || ''),
+          residentialAddress: String(r.residential_address || ''),
+          digitalAddress: r.digital_address ? String(r.digital_address) : undefined,
+          landmark: r.landmark ? String(r.landmark) : undefined,
+          directions: r.directions ? String(r.directions) : undefined,
+          gps:
+            r.gps_lat != null && r.gps_lng != null
+              ? {
+                  latitude: Number(r.gps_lat),
+                  longitude: Number(r.gps_lng),
+                  accuracy: r.gps_accuracy != null ? Number(r.gps_accuracy) : undefined,
+                  capturedAt: String(r.gps_captured_at || r.updated_at || new Date().toISOString()),
+                }
+              : undefined,
+          headMemberId: r.head_member_id ? String(r.head_member_id) : undefined,
+          headName: r.head_name ? String(r.head_name) : undefined,
+          primaryPhone: r.primary_phone ? String(r.primary_phone) : undefined,
+          notes: r.notes ? String(r.notes) : undefined,
+          verificationStatus: (r.verification_status as Household['verificationStatus']) || 'Unverified',
+          syncStatus: 'synced',
+          dataOrigin: (r.data_origin as Household['dataOrigin']) || 'field_collection',
+          recordedByUserId: String(r.recorded_by_user_id || ''),
+          recordedByName: String(r.recorded_by_name || ''),
+          createdAt: String(r.created_at || new Date().toISOString()),
+          updatedAt: String(r.updated_at || new Date().toISOString()),
+        }));
+        this.setItem(KEYS.HOUSEHOLDS, mapped);
+      }
+
+      if (membersRes.data && membersRes.data.length > 0) {
+        const mapped: Member[] = membersRes.data.map((r: Record<string, unknown>) => ({
+          id: String(r.id),
+          memberCode: r.member_code ? String(r.member_code) : undefined,
+          fullName: String(r.full_name),
+          gender: (r.gender as Member['gender']) || 'Unknown',
+          dateOfBirth: r.date_of_birth ? String(r.date_of_birth) : undefined,
+          phone: String(r.phone || ''),
+          email: r.email ? String(r.email) : undefined,
+          householdId: r.household_id ? String(r.household_id) : undefined,
+          relationshipToHead: r.relationship_to_head as Member['relationshipToHead'],
+          localAssemblyId: String(r.local_assembly_id || ''),
+          localAssemblyName: String(r.local_assembly_name || ''),
+          districtId: String(r.district_id || 'dist-buoho'),
+          membershipStatus: (r.membership_status as Member['membershipStatus']) || 'Full Member',
+          ageClass: (r.age_class as Member['ageClass']) || 'Adult',
+          dateJoined: String(r.date_joined || ''),
+          address: String(r.address || ''),
+          occupation: r.occupation ? String(r.occupation) : undefined,
+          maritalStatus: r.marital_status ? String(r.marital_status) : undefined,
+          waterBaptized: Boolean(r.water_baptized),
+          holyGhostBaptized: Boolean(r.holy_ghost_baptized),
+          communicant: Boolean(r.communicant),
+          photoUrl: r.photo_url ? String(r.photo_url) : undefined,
+          pastoralNotes: r.pastoral_notes ? String(r.pastoral_notes) : undefined,
+          lastVisited: r.last_visited ? String(r.last_visited) : undefined,
+          followUpNeeded: Boolean(r.follow_up_needed),
+          verificationStatus: (r.verification_status as Member['verificationStatus']) || 'Unverified',
+          syncStatus: 'synced',
+          dataOrigin: (r.data_origin as Member['dataOrigin']) || 'manual',
+          createdAt: String(r.created_at || new Date().toISOString()),
+          updatedAt: String(r.updated_at || new Date().toISOString()),
+        }));
+        this.setItem(KEYS.MEMBERS, mapped);
+      }
+
+      if (attendanceRes.data && attendanceRes.data.length > 0) {
+        const mapped: AttendanceRecord[] = attendanceRes.data.map((r: Record<string, unknown>) => ({
+          id: String(r.id),
+          serviceType: (r.service_type as AttendanceRecord['serviceType']) || 'Sunday Divine Service',
+          date: String(r.date),
+          localAssemblyId: String(r.local_assembly_id || ''),
+          localAssemblyName: String(r.local_assembly_name || ''),
+          districtId: String(r.district_id || 'dist-buoho'),
+          mode: (r.mode as 'individual' | 'aggregate') || 'aggregate',
+          adultMen: Number(r.adult_men || 0),
+          adultWomen: Number(r.adult_women || 0),
+          youth: Number(r.youth || 0),
+          children: Number(r.children || 0),
+          visitors: Number(r.visitors || 0),
+          total: Number(r.total || 0),
+          verified: Boolean(r.verified),
+          recordedBy: String(r.recorded_by || ''),
+          syncStatus: 'synced',
+        }));
+        this.setItem(KEYS.ATTENDANCE, mapped);
+      }
+
+      if (welfareRes.data && welfareRes.data.length > 0) {
+        const mapped: WelfareEvent[] = welfareRes.data.map((r: Record<string, unknown>) => {
+          const contribs = Array.isArray(r.welfare_contributions) ? r.welfare_contributions : [];
+          return {
+            id: String(r.id),
+            title: String(r.title),
+            eventType: (r.event_type as WelfareEvent['eventType']) || 'Other',
+            recipient: String(r.recipient || ''),
+            declaredTotal: r.declared_total != null ? Number(r.declared_total) : null,
+            calculatedTotal: Number(r.calculated_total || 0),
+            reconciled: Boolean(r.reconciled),
+            difference: Number(r.difference || 0),
+            paymentInfo: String(r.payment_info || ''),
+            rawWhatsAppText: String(r.raw_whatsapp_text || ''),
+            status: (r.status as WelfareEvent['status']) || 'Draft',
+            createdAt: String(r.created_at || new Date().toISOString()),
+            districtId: String(r.district_id || 'dist-buoho'),
+            contributions: contribs.map((c: Record<string, unknown>) => ({
+              id: String(c.id),
+              welfareEventId: String(c.welfare_event_id),
+              rawLine: String(c.raw_line || ''),
+              contributorName: String(c.contributor_name || ''),
+              matchedOfficerId: c.matched_officer_id ? String(c.matched_officer_id) : undefined,
+              matchedOfficerName: c.matched_officer_name ? String(c.matched_officer_name) : undefined,
+              matchedLocalAssembly: c.matched_local_assembly ? String(c.matched_local_assembly) : undefined,
+              matchStatus: (c.match_status as 'MATCHED' | 'JOINT' | 'UNMATCHED') || 'UNMATCHED',
+              amount: Number(c.amount || 0),
+              isJoint: Boolean(c.is_joint),
+              paymentStatus: (c.payment_status as 'Declared' | 'Received & Verified') || 'Declared',
+              notes: c.notes ? String(c.notes) : undefined,
+            })),
+          };
+        });
+        this.setItem(KEYS.WELFARE, mapped);
+      }
+
+      if (returnsRes.data && returnsRes.data.length > 0) {
+        const mapped: ReportReturn[] = returnsRes.data.map((r: Record<string, unknown>) => ({
+          id: String(r.id),
+          returnNumber: String(r.return_number || ''),
+          title: String(r.title || ''),
+          returnType: (r.return_type as ReportReturn['returnType']) || 'Monthly District Return',
+          period: String(r.period || ''),
+          jurisdictionLevel: (r.jurisdiction_level as 'district' | 'local') || 'local',
+          localAssemblyId: r.local_assembly_id ? String(r.local_assembly_id) : undefined,
+          localAssemblyName: r.local_assembly_name ? String(r.local_assembly_name) : undefined,
+          districtName: String(r.district_name || 'Buoho District'),
+          submittedBy: String(r.submitted_by || ''),
+          submittedRole: String(r.submitted_role || ''),
+          status: (r.status as ReportReturn['status']) || 'Draft',
+          createdAt: String(r.created_at || new Date().toISOString()),
+          dataSummary: (r.data_summary as ReportReturn['dataSummary']) || {
+            totalMembers: 0,
+            newConverts: 0,
+            transfersIn: 0,
+            transfersOut: 0,
+            officersCount: 0,
+            attendanceAverage: 0,
+            totalWelfareOrFinance: 0,
+          },
+        }));
+        this.setItem(KEYS.RETURNS, mapped);
+      }
+
+      this.lastSyncedAt = new Date().toISOString();
+      this.lastSyncError = null;
+      emitUpdate();
+      return { ok: true, message: 'Synced with Supabase.' };
     } catch (err) {
-      console.info('Supabase initial fetch skipped, using persisted storage:', err);
+      const msg = err instanceof Error ? err.message : 'Sync failed.';
+      this.lastSyncError = msg;
+      return { ok: false, message: msg };
     }
   }
 
-  private save(key: string, data: any) {
-    try {
-      localStorage.setItem(key, JSON.stringify(data));
-    } catch (e) {
-      console.warn('LocalStorage save failed:', e);
-    }
+  // Audit Logging
+  public getAuditLogs(): AuditLog[] {
+    return this.getItem<AuditLog[]>(KEYS.AUDIT, []);
   }
 
-  // --- Audit Logs ---
-  getAuditLogs(): AuditLog[] {
-    return [...this.auditLogs];
-  }
-
-  logAction(
-    userId: string,
-    userName: string,
-    role: string,
+  public addAuditLog(
+    user: Pick<User, 'id' | 'name' | 'role'> | null | undefined,
     action: string,
     module: string,
     details: string,
-    severity: 'info' | 'warning' | 'critical' = 'info'
-  ) {
-    const newLog: AuditLog = {
-      id: `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      timestamp: new Date().toLocaleString(),
-      userId,
-      userName,
-      role,
+    severity: AuditLog['severity'] = 'info'
+  ): void {
+    const logs = this.getAuditLogs();
+    logs.unshift({
+      id: makeId('aud'),
+      timestamp: new Date().toISOString(),
+      userId: user?.id || 'system',
+      userName: user?.name || 'System',
+      role: user?.role || 'system',
       action,
       module,
       details,
       severity,
+    });
+    this.setItem(KEYS.AUDIT, logs.slice(0, 1000));
+    emitUpdate();
+  }
+
+  // Settings
+  public getSettings(): AppSettings {
+    return this.getItem<AppSettings>(KEYS.SETTINGS, INITIAL_SETTINGS);
+  }
+
+  public saveSettings(settings: AppSettings, actor?: User | null): void {
+    const updated = { ...settings, updatedAt: new Date().toISOString() };
+    this.setItem(KEYS.SETTINGS, updated);
+    this.addAuditLog(actor, 'Settings Updated', 'Settings', `Updated system settings for ${settings.districtName}.`, 'info');
+    emitUpdate();
+  }
+
+  // Assemblies
+  public getAssemblies(): LocalAssembly[] {
+    return this.getItem<LocalAssembly[]>(KEYS.ASSEMBLIES, INITIAL_ASSEMBLIES);
+  }
+
+  public upsertAssembly(assembly: LocalAssembly, actor?: User | null): void {
+    const list = this.getAssemblies();
+    const idx = list.findIndex((a) => a.id === assembly.id);
+    if (idx >= 0) list[idx] = assembly;
+    else list.push(assembly);
+    this.setItem(KEYS.ASSEMBLIES, list);
+    this.addAuditLog(actor, idx >= 0 ? 'Assembly Updated' : 'Assembly Created', 'Assemblies', `${assembly.name} (${assembly.code})`, 'info');
+    emitUpdate();
+  }
+
+  // Officers
+  public getOfficers(): ChurchOfficer[] {
+    return this.getItem<ChurchOfficer[]>(KEYS.OFFICERS, INITIAL_OFFICERS);
+  }
+
+  public addOfficer(officer: ChurchOfficer, actor?: User | null): void {
+    const list = this.getOfficers();
+    list.unshift(officer);
+    this.setItem(KEYS.OFFICERS, list);
+    this.recomputeAssemblyOfficerCounts();
+    void this.enqueueRemote('officer', officer.id, 'upsert', officer);
+    this.addAuditLog(actor, 'Officer Added', 'Officers', `Added ${officer.fullName} (${officer.officerRole}) at ${officer.localAssemblyName}.`, 'info');
+    emitUpdate();
+  }
+
+  public updateOfficer(officer: ChurchOfficer, actor?: User | null): void {
+    const list = this.getOfficers();
+    const idx = list.findIndex((o) => o.id === officer.id);
+    if (idx === -1) return;
+    list[idx] = { ...officer, updatedAt: new Date().toISOString() };
+    this.setItem(KEYS.OFFICERS, list);
+    this.recomputeAssemblyOfficerCounts();
+    void this.enqueueRemote('officer', officer.id, 'upsert', list[idx]);
+    this.addAuditLog(actor, 'Officer Updated', 'Officers', `Updated ${officer.fullName} (${officer.localAssemblyName}, status: ${officer.status}).`, 'info');
+    emitUpdate();
+  }
+
+  private recomputeAssemblyOfficerCounts(): void {
+    const officers = this.getOfficers().filter((o) => o.status !== 'Archived');
+    const assemblies = this.getAssemblies().map((a) => ({
+      ...a,
+      officersCount: officers.filter((o) => o.localAssemblyId === a.id).length,
+    }));
+    this.setItem(KEYS.ASSEMBLIES, assemblies);
+  }
+
+  // Households
+  public getHouseholds(): Household[] {
+    return this.getItem<Household[]>(KEYS.HOUSEHOLDS, []);
+  }
+
+  public saveHousehold(household: Household, actor?: User | null): void {
+    const list = this.getHouseholds();
+    const idx = list.findIndex((h) => h.id === household.id);
+    const synced: Household = {
+      ...household,
+      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      updatedAt: new Date().toISOString(),
     };
-    this.auditLogs.unshift(newLog);
-    this.save('chms_audit_logs', this.auditLogs);
-
-    if (supabase && isSupabaseConfigured()) {
-      supabase.from('audit_logs').insert([
-        {
-          id: newLog.id,
-          user_id: newLog.userId,
-          user_name: newLog.userName,
-          role: newLog.role,
-          action: newLog.action,
-          module: newLog.module,
-          details: newLog.details,
-          severity: newLog.severity,
-        },
-      ]).then(() => {});
-    }
-
-    return newLog;
+    if (idx >= 0) list[idx] = synced;
+    else list.unshift(synced);
+    this.setItem(KEYS.HOUSEHOLDS, list);
+    void this.enqueueRemote('household', synced.id, 'upsert', synced);
+    this.addAuditLog(
+      actor,
+      idx >= 0 ? 'Household Updated' : 'Household Registered',
+      'Households',
+      `${synced.name} (${synced.householdCode}) at ${synced.localAssemblyName}.`,
+      'info'
+    );
+    emitUpdate();
   }
 
-  // --- Users (System Accounts) ---
-  getUsers(): User[] {
-    return [...this.users];
+  public getHouseholdLinks(): HouseholdMemberLink[] {
+    return this.getItem<HouseholdMemberLink[]>(KEYS.HOUSEHOLD_LINKS, []);
   }
 
-  getUserById(id: string): User | undefined {
-    return this.users.find((u) => u.id === id);
+  public saveHouseholdLink(link: HouseholdMemberLink): void {
+    const list = this.getHouseholdLinks();
+    const idx = list.findIndex((l) => l.householdId === link.householdId && l.memberId === link.memberId);
+    if (idx >= 0) list[idx] = link;
+    else list.push(link);
+    this.setItem(KEYS.HOUSEHOLD_LINKS, list);
+    void this.enqueueRemote('household_link', link.id, 'upsert', link);
+    emitUpdate();
   }
 
-  updateUser(id: string, updates: Partial<User>, actorUser?: User): User {
-    const index = this.users.findIndex((u) => u.id === id);
-    if (index === -1) throw new Error('User not found');
-    this.users[index] = { ...this.users[index], ...updates };
-    this.save('chms_users', this.users);
-
-    if (actorUser) {
-      this.logAction(
-        actorUser.id,
-        actorUser.name,
-        actorUser.role,
-        'UPDATE_USER',
-        'User Management',
-        `Updated account for ${this.users[index].name} (@${this.users[index].username})`
-      );
-    }
-    return this.users[index];
+  // Members
+  public getMembers(): Member[] {
+    return this.getItem<Member[]>(KEYS.MEMBERS, []);
   }
 
-  toggleUserLock(id: string, actorUser?: User): User {
-    const user = this.getUserById(id);
-    if (!user) throw new Error('User not found');
-    const newStatus = user.status === 'locked' ? 'active' : 'locked';
-    return this.updateUser(id, { status: newStatus }, actorUser);
-  }
-
-  createUser(user: Omit<User, 'id' | 'createdAt'>, actorUser?: User): User {
-    const newUser: User = {
-      ...user,
-      id: `usr-${Date.now()}`,
-      createdAt: new Date().toISOString().split('T')[0],
-    };
-    this.users.push(newUser);
-    this.save('chms_users', this.users);
-
-    if (actorUser) {
-      this.logAction(
-        actorUser.id,
-        actorUser.name,
-        actorUser.role,
-        'CREATE_USER',
-        'User Management',
-        `Created system user @${newUser.username} (${newUser.name}) with role ${newUser.role}`
-      );
-    }
-
-    if (supabase && isSupabaseConfigured()) {
-      supabase.from('system_users').insert([
-        {
-          id: newUser.id,
-          username: newUser.username,
-          name: newUser.name,
-          email: newUser.email,
-          phone: newUser.phone,
-          role: newUser.role,
-          portal_type: newUser.portalType,
-          jurisdiction_level: newUser.jurisdictionLevel,
-          district_id: newUser.districtId,
-          district_name: newUser.districtName,
-          assembly_id: newUser.assemblyId,
-          assembly_name: newUser.assemblyName,
-          status: newUser.status,
-          last_login: newUser.lastLogin,
-        },
-      ]).then(() => {});
-    }
-
-    return newUser;
-  }
-
-  // --- Church Officers (Ecclesiastical Directory) ---
-  getOfficers(assemblyId?: string): ChurchOfficer[] {
-    if (assemblyId) {
-      return this.officers.filter((o) => o.localAssemblyId === assemblyId);
-    }
-    return [...this.officers];
-  }
-
-  addOfficer(officer: Omit<ChurchOfficer, 'id'>, actorUser?: User): ChurchOfficer {
-    const newOfficer: ChurchOfficer = {
-      ...officer,
-      id: `off-${Date.now()}`,
-    };
-    this.officers.push(newOfficer);
-    this.save('chms_officers', this.officers);
-
-    if (actorUser) {
-      this.logAction(
-        actorUser.id,
-        actorUser.name,
-        actorUser.role,
-        'ADD_OFFICER',
-        'Officers Directory',
-        `Registered church officer ${newOfficer.fullName} (${newOfficer.officerRole}) in ${newOfficer.localAssemblyName}`
-      );
-    }
-
-    if (supabase && isSupabaseConfigured()) {
-      supabase.from('church_officers').insert([
-        {
-          id: newOfficer.id,
-          full_name: newOfficer.fullName,
-          gender: newOfficer.gender,
-          phone: newOfficer.phone,
-          email: newOfficer.email,
-          officer_role: newOfficer.officerRole,
-          district_id: newOfficer.districtId,
-          district_name: newOfficer.districtName,
-          local_assembly_id: newOfficer.localAssemblyId,
-          local_assembly_name: newOfficer.localAssemblyName,
-          status: newOfficer.status,
-          date_ordained: newOfficer.dateOrdained,
-          notes: newOfficer.notes,
-        },
-      ]).then(() => {});
-    }
-
-    return newOfficer;
-  }
-
-  updateOfficer(id: string, updates: Partial<ChurchOfficer>, actorUser?: User): ChurchOfficer {
-    const index = this.officers.findIndex((o) => o.id === id);
-    if (index === -1) throw new Error('Officer not found');
-    this.officers[index] = { ...this.officers[index], ...updates };
-    this.save('chms_officers', this.officers);
-
-    if (actorUser) {
-      this.logAction(
-        actorUser.id,
-        actorUser.name,
-        actorUser.role,
-        'UPDATE_OFFICER',
-        'Officers Directory',
-        `Updated officer record for ${this.officers[index].fullName}`
-      );
-    }
-    return this.officers[index];
-  }
-
-  // --- Members ---
-  getMembers(assemblyId?: string): Member[] {
-    if (assemblyId) {
-      return this.members.filter((m) => m.localAssemblyId === assemblyId);
-    }
-    return [...this.members];
-  }
-
-  addMember(member: Omit<Member, 'id'>, actorUser?: User): Member {
-    const newMember: Member = {
+  public addMember(member: Member, actor?: User | null): void {
+    const list = this.getMembers();
+    const saved: Member = {
       ...member,
-      id: `mem-${Date.now()}`,
+      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      createdAt: member.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
-    this.members.push(newMember);
-    this.save('chms_members', this.members);
-
-    if (actorUser) {
-      this.logAction(
-        actorUser.id,
-        actorUser.name,
-        actorUser.role,
-        'ADD_MEMBER',
-        'Members Directory',
-        `Added member ${newMember.fullName} (${newMember.membershipStatus}, ${newMember.ageClass}) to ${newMember.localAssemblyName}`
-      );
-    }
-
-    if (supabase && isSupabaseConfigured()) {
-      supabase.from('members').insert([
-        {
-          id: newMember.id,
-          full_name: newMember.fullName,
-          gender: newMember.gender,
-          phone: newMember.phone,
-          email: newMember.email,
-          local_assembly_id: newMember.localAssemblyId,
-          local_assembly_name: newMember.localAssemblyName,
-          district_id: newMember.districtId,
-          membership_status: newMember.membershipStatus,
-          age_class: newMember.ageClass,
-          date_joined: newMember.dateJoined,
-          address: newMember.address,
-          occupation: newMember.occupation,
-          water_baptized: newMember.waterBaptized,
-          holy_ghost_baptized: newMember.holyGhostBaptized,
-          communicant: newMember.communicant,
-          pastoral_notes: newMember.pastoralNotes,
-          follow_up_needed: newMember.followUpNeeded,
-        },
-      ]).then(() => {});
-    }
-
-    return newMember;
+    list.unshift(saved);
+    this.setItem(KEYS.MEMBERS, list);
+    void this.enqueueRemote('member', saved.id, 'upsert', saved);
+    this.addAuditLog(actor, 'Member Added', 'Members', `Added ${saved.fullName} (${saved.membershipStatus}) at ${saved.localAssemblyName}.`, 'info');
+    emitUpdate();
   }
 
-  updateMember(id: string, updates: Partial<Member>, actorUser?: User): Member {
-    const index = this.members.findIndex((m) => m.id === id);
-    if (index === -1) throw new Error('Member not found');
-    this.members[index] = { ...this.members[index], ...updates };
-    this.save('chms_members', this.members);
-
-    if (actorUser) {
-      this.logAction(
-        actorUser.id,
-        actorUser.name,
-        actorUser.role,
-        'UPDATE_MEMBER',
-        'Members Directory',
-        `Updated member record for ${this.members[index].fullName}`
-      );
-    }
-    return this.members[index];
-  }
-
-  // --- Assemblies ---
-  getAssemblies(): LocalAssembly[] {
-    return [...this.assemblies];
-  }
-
-  getAssemblyById(id: string): LocalAssembly | undefined {
-    return this.assemblies.find((a) => a.id === id);
-  }
-
-  // --- Welfare Events & Contributions ---
-  getWelfareEvents(): WelfareEvent[] {
-    return [...this.welfareEvents];
-  }
-
-  saveWelfareEvent(event: WelfareEvent, actorUser?: User): WelfareEvent {
-    const existingIndex = this.welfareEvents.findIndex((e) => e.id === event.id);
-    if (existingIndex >= 0) {
-      this.welfareEvents[existingIndex] = event;
-    } else {
-      this.welfareEvents.unshift(event);
-    }
-    this.save('chms_welfare', this.welfareEvents);
-
-    if (actorUser) {
-      this.logAction(
-        actorUser.id,
-        actorUser.name,
-        actorUser.role,
-        event.status === 'Locked' ? 'LOCK_WELFARE_EVENT' : 'SAVE_WELFARE_EVENT',
-        'Officers Welfare',
-        `${
-          event.status === 'Locked' ? 'Locked official welfare record' : 'Drafted/Updated welfare event'
-        } for ${event.recipient}: GH₵${event.calculatedTotal} (${event.contributions.length} contributors)`
-      );
-    }
-
-    if (supabase && isSupabaseConfigured()) {
-      supabase.from('welfare_events').upsert([
-        {
-          id: event.id,
-          title: event.title,
-          event_type: event.eventType,
-          recipient: event.recipient,
-          declared_total: event.declaredTotal,
-          calculated_total: event.calculatedTotal,
-          reconciled: event.reconciled,
-          difference: event.difference,
-          payment_info: event.paymentInfo,
-          raw_whatsapp_text: event.rawWhatsAppText,
-          status: event.status,
-          locked_at: event.lockedAt,
-          locked_by: event.lockedBy,
-          district_id: event.districtId,
-        },
-      ]).then(() => {});
-    }
-
-    return event;
-  }
-
-  // --- Returns & Reports ---
-  getReturns(assemblyId?: string): ReportReturn[] {
-    if (assemblyId) {
-      return this.returns.filter((r) => r.localAssemblyId === assemblyId);
-    }
-    return [...this.returns];
-  }
-
-  addReturn(newReturn: Omit<ReportReturn, 'id' | 'createdAt'>, actorUser?: User): ReportReturn {
-    const created: ReportReturn = {
-      ...newReturn,
-      id: `ret-${Date.now()}`,
-      createdAt: new Date().toISOString().split('T')[0],
+  public updateMember(member: Member, actor?: User | null): void {
+    const list = this.getMembers();
+    const idx = list.findIndex((m) => m.id === member.id);
+    if (idx === -1) return;
+    const saved: Member = {
+      ...member,
+      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      updatedAt: new Date().toISOString(),
     };
-    this.returns.unshift(created);
-    this.save('chms_returns', this.returns);
-
-    if (actorUser) {
-      this.logAction(
-        actorUser.id,
-        actorUser.name,
-        actorUser.role,
-        'GENERATE_RETURN',
-        'Reports & Returns',
-        `Generated ${created.returnType} for ${created.period} (${created.returnNumber})`
-      );
-    }
-
-    if (supabase && isSupabaseConfigured()) {
-      supabase.from('report_returns').insert([
-        {
-          id: created.id,
-          return_number: created.returnNumber,
-          title: created.title,
-          return_type: created.returnType,
-          period: created.period,
-          jurisdiction_level: created.jurisdictionLevel,
-          local_assembly_id: created.localAssemblyId,
-          local_assembly_name: created.localAssemblyName,
-          district_name: created.districtName,
-          submitted_by: created.submittedBy,
-          submitted_role: created.submittedRole,
-          status: created.status,
-          data_summary: created.dataSummary,
-        },
-      ]).then(() => {});
-    }
-
-    return created;
+    list[idx] = saved;
+    this.setItem(KEYS.MEMBERS, list);
+    void this.enqueueRemote('member', saved.id, 'upsert', saved);
+    this.addAuditLog(actor, 'Member Updated', 'Members', `Updated ${saved.fullName} (${saved.localAssemblyName}).`, 'info');
+    emitUpdate();
   }
 
-  // --- Attendance ---
-  getAttendance(assemblyId?: string): AttendanceRecord[] {
-    if (assemblyId) {
-      return this.attendance.filter((a) => a.localAssemblyId === assemblyId);
-    }
-    return [...this.attendance];
+  public deleteMember(id: string, actor?: User | null): void {
+    const list = this.getMembers();
+    const target = list.find((m) => m.id === id);
+    if (!target) return;
+    this.setItem(KEYS.MEMBERS, list.filter((m) => m.id !== id));
+    this.setItem(KEYS.HOUSEHOLD_LINKS, this.getHouseholdLinks().filter((l) => l.memberId !== id));
+    this.setItem(KEYS.MINISTRY_MEMBERS, this.getMinistryMembers().filter((mm) => mm.memberId !== id));
+    void this.enqueueRemote('member', id, 'delete', { id });
+    this.addAuditLog(actor, 'Member Deleted', 'Members', `Removed ${target.fullName} from ${target.localAssemblyName}.`, 'warning');
+    emitUpdate();
   }
 
-  addAttendance(record: Omit<AttendanceRecord, 'id'>, actorUser?: User): AttendanceRecord {
-    const newRecord: AttendanceRecord = {
+  // Ministries
+  public getMinistries(): Ministry[] {
+    return this.getItem<Ministry[]>(KEYS.MINISTRIES, INITIAL_MINISTRIES);
+  }
+
+  public saveMinistry(ministry: Ministry, actor?: User | null): void {
+    const list = this.getMinistries();
+    const idx = list.findIndex((m) => m.id === ministry.id);
+    if (idx >= 0) list[idx] = ministry;
+    else list.push(ministry);
+    this.setItem(KEYS.MINISTRIES, list);
+    this.addAuditLog(actor, idx >= 0 ? 'Ministry Updated' : 'Ministry Created', 'Ministries', `${ministry.name} (${ministry.code})`, 'info');
+    emitUpdate();
+  }
+
+  public getMinistryMembers(): MinistryMember[] {
+    return this.getItem<MinistryMember[]>(KEYS.MINISTRY_MEMBERS, []);
+  }
+
+  public addMinistryMember(mm: MinistryMember, actor?: User | null): void {
+    const list = this.getMinistryMembers();
+    const idx = list.findIndex((x) => x.ministryId === mm.ministryId && x.memberId === mm.memberId);
+    if (idx >= 0) list[idx] = mm;
+    else list.push(mm);
+    this.setItem(KEYS.MINISTRY_MEMBERS, list);
+    this.addAuditLog(actor, 'Ministry Assignment', 'Ministries', `Assigned member ${mm.memberId} to ministry ${mm.ministryId} as ${mm.roleInMinistry}.`, 'info');
+    emitUpdate();
+  }
+
+  public removeMinistryMember(id: string): void {
+    this.setItem(KEYS.MINISTRY_MEMBERS, this.getMinistryMembers().filter((x) => x.id !== id));
+    emitUpdate();
+  }
+
+  // Attendance
+  public getAttendance(): AttendanceRecord[] {
+    return this.getItem<AttendanceRecord[]>(KEYS.ATTENDANCE, []);
+  }
+
+  public saveAttendance(record: AttendanceRecord, entries: AttendanceEntry[] | undefined, actor?: User | null): void {
+    const list = this.getAttendance();
+    const idx = list.findIndex((a) => a.id === record.id);
+    const saved: AttendanceRecord = {
       ...record,
-      id: `att-${Date.now()}`,
+      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      createdAt: record.createdAt || new Date().toISOString(),
     };
-    this.attendance.unshift(newRecord);
-    this.save('chms_attendance', this.attendance);
+    if (idx >= 0) list[idx] = saved;
+    else list.unshift(saved);
+    this.setItem(KEYS.ATTENDANCE, list);
 
-    if (actorUser) {
-      this.logAction(
-        actorUser.id,
-        actorUser.name,
-        actorUser.role,
-        'RECORD_ATTENDANCE',
-        'Attendance',
-        `Recorded ${newRecord.serviceType} attendance (${newRecord.total} present) for ${newRecord.localAssemblyName}`
-      );
+    if (entries) {
+      const existing = this.getAttendanceEntries().filter((e) => e.sessionId !== record.id);
+      this.setItem(KEYS.ATTENDANCE_ENTRIES, [...entries, ...existing]);
     }
-
-    if (supabase && isSupabaseConfigured()) {
-      supabase.from('attendance_records').insert([
-        {
-          id: newRecord.id,
-          service_type: newRecord.serviceType,
-          date: newRecord.date,
-          local_assembly_id: newRecord.localAssemblyId,
-          local_assembly_name: newRecord.localAssemblyName,
-          adult_men: newRecord.adultMen,
-          adult_women: newRecord.adultWomen,
-          youth: newRecord.youth,
-          children: newRecord.children,
-          total: newRecord.total,
-          verified: newRecord.verified,
-          recorded_by: newRecord.recordedBy,
-        },
-      ]).then(() => {});
-    }
-
-    return newRecord;
+    void this.enqueueRemote('attendance', saved.id, 'upsert', saved);
+    this.addAuditLog(actor, idx >= 0 ? 'Attendance Updated' : 'Attendance Recorded', 'Attendance', `${saved.serviceType} (${saved.date}) at ${saved.localAssemblyName} — Total: ${saved.total}.`, 'info');
+    emitUpdate();
   }
 
-  // Reinitialize database state
-  resetAll() {
-    this.users = INITIAL_USERS;
-    this.officers = INITIAL_OFFICERS;
-    this.members = INITIAL_MEMBERS;
-    this.assemblies = INITIAL_ASSEMBLIES;
-    this.welfareEvents = INITIAL_WELFARE_EVENTS;
-    this.returns = INITIAL_RETURNS;
-    this.attendance = INITIAL_ATTENDANCE;
-    this.auditLogs = INITIAL_AUDIT_LOGS;
+  public getAttendanceEntries(sessionId?: string): AttendanceEntry[] {
+    const all = this.getItem<AttendanceEntry[]>(KEYS.ATTENDANCE_ENTRIES, []);
+    return sessionId ? all.filter((e) => e.sessionId === sessionId) : all;
+  }
 
-    localStorage.removeItem('chms_users');
-    localStorage.removeItem('chms_officers');
-    localStorage.removeItem('chms_members');
-    localStorage.removeItem('chms_assemblies');
-    localStorage.removeItem('chms_welfare');
-    localStorage.removeItem('chms_returns');
-    localStorage.removeItem('chms_attendance');
-    localStorage.removeItem('chms_audit_logs');
+  // Visitation (DVMS)
+  public getVisitationPlans(): VisitationPlan[] {
+    return this.getItem<VisitationPlan[]>(KEYS.VISITATION_PLANS, []);
+  }
+
+  public saveVisitationPlan(plan: VisitationPlan, actor?: User | null): void {
+    const list = this.getVisitationPlans();
+    const idx = list.findIndex((p) => p.id === plan.id);
+    if (idx >= 0) list[idx] = { ...plan, updatedAt: new Date().toISOString() };
+    else list.unshift(plan);
+    this.setItem(KEYS.VISITATION_PLANS, list);
+    void this.enqueueRemote('visitation_plan', plan.id, 'upsert', plan);
+    this.addAuditLog(actor, idx >= 0 ? 'Visit Plan Updated' : 'Visit Scheduled', 'Visitation', `${plan.title} (${plan.scheduledDate}) — ${plan.status}.`, 'info');
+    emitUpdate();
+  }
+
+  public getVisitationRecords(): VisitationRecord[] {
+    return this.getItem<VisitationRecord[]>(KEYS.VISITATION_RECORDS, []);
+  }
+
+  public saveVisitationRecord(record: VisitationRecord, actor?: User | null): void {
+    const list = this.getVisitationRecords();
+    const idx = list.findIndex((r) => r.id === record.id);
+    const saved: VisitationRecord = {
+      ...record,
+      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+    };
+    if (idx >= 0) list[idx] = saved;
+    else list.unshift(saved);
+    this.setItem(KEYS.VISITATION_RECORDS, list);
+
+    // Update member lastVisited if linked
+    if (record.memberId) {
+      const member = this.getMembers().find((m) => m.id === record.memberId);
+      if (member) {
+        this.updateMember(
+          { ...member, lastVisited: record.visitDate, followUpNeeded: record.followUpRequired },
+          actor
+        );
+      }
+    }
+    void this.enqueueRemote('visitation_record', saved.id, 'upsert', saved);
+    this.addAuditLog(actor, 'Visit Completed', 'Visitation', `${saved.purpose} (${saved.visitDate}) at ${saved.localAssemblyName}.`, 'info');
+    emitUpdate();
+  }
+
+  public getFollowUpTasks(): FollowUpTask[] {
+    return this.getItem<FollowUpTask[]>(KEYS.FOLLOW_UPS, []);
+  }
+
+  public saveFollowUpTask(task: FollowUpTask, actor?: User | null): void {
+    const list = this.getFollowUpTasks();
+    const idx = list.findIndex((t) => t.id === task.id);
+    if (idx >= 0) list[idx] = task;
+    else list.unshift(task);
+    this.setItem(KEYS.FOLLOW_UPS, list);
+    void this.enqueueRemote('follow_up', task.id, 'upsert', task);
+    this.addAuditLog(actor, idx >= 0 ? 'Follow-Up Updated' : 'Follow-Up Created', 'Visitation', `${task.title} — ${task.status}.`, 'info');
+    emitUpdate();
+  }
+
+  // Finance & Tithe
+  public getFinanceCategories(): FinanceCategory[] {
+    return this.getItem<FinanceCategory[]>(KEYS.FINANCE_CATS, INITIAL_FINANCE_CATEGORIES);
+  }
+
+  public saveFinanceCategory(cat: FinanceCategory, actor?: User | null): void {
+    const list = this.getFinanceCategories();
+    const idx = list.findIndex((c) => c.id === cat.id);
+    if (idx >= 0) list[idx] = cat;
+    else list.push(cat);
+    this.setItem(KEYS.FINANCE_CATS, list);
+    this.addAuditLog(actor, 'Finance Category Saved', 'Finance', `${cat.name} (${cat.type})`, 'info');
+    emitUpdate();
+  }
+
+  public getTransactions(): FinancialTransaction[] {
+    return this.getItem<FinancialTransaction[]>(KEYS.TRANSACTIONS, []);
+  }
+
+  public saveTransaction(tx: FinancialTransaction, actor?: User | null): void {
+    const list = this.getTransactions();
+    const idx = list.findIndex((t) => t.id === tx.id);
+    const saved: FinancialTransaction = {
+      ...tx,
+      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+    };
+    if (idx >= 0) list[idx] = saved;
+    else list.unshift(saved);
+    this.setItem(KEYS.TRANSACTIONS, list);
+    void this.enqueueRemote('finance', saved.id, 'upsert', saved);
+    this.addAuditLog(actor, idx >= 0 ? 'Transaction Updated' : 'Transaction Recorded', 'Finance', `${saved.type} ${saved.categoryName} (${saved.currency} ${saved.amount}) — ${saved.referenceNumber}.`, 'info');
+    emitUpdate();
+  }
+
+  public getTitheRecords(): TitheRecord[] {
+    return this.getItem<TitheRecord[]>(KEYS.TITHE, []);
+  }
+
+  public saveTitheRecord(rec: TitheRecord, actor?: User | null): void {
+    const list = this.getTitheRecords();
+    const idx = list.findIndex((r) => r.id === rec.id);
+    if (idx >= 0) list[idx] = rec;
+    else list.unshift(rec);
+    this.setItem(KEYS.TITHE, list);
+    void this.enqueueRemote('tithe', rec.id, 'upsert', rec);
+    this.addAuditLog(actor, idx >= 0 ? 'Tithe Updated' : 'Tithe Recorded', 'Finance', `Tithe receipt ${rec.receiptNumber} (${rec.currency} ${rec.amount}) for ${rec.periodMonth}.`, 'info');
+    emitUpdate();
+  }
+
+  // Welfare
+  public getWelfareEvents(): WelfareEvent[] {
+    return this.getItem<WelfareEvent[]>(KEYS.WELFARE, []);
+  }
+
+  public saveWelfareEvent(event: WelfareEvent, actor?: User | null): void {
+    const list = this.getWelfareEvents();
+    const idx = list.findIndex((e) => e.id === event.id);
+    if (idx >= 0) list[idx] = event;
+    else list.unshift(event);
+    this.setItem(KEYS.WELFARE, list);
+    void this.enqueueRemote('welfare_event', event.id, 'upsert', event);
+    this.addAuditLog(actor, idx >= 0 ? 'Welfare Event Updated' : 'Welfare Event Created', 'Welfare', `${event.title} (${event.status}) — Calc: ${event.calculatedTotal}.`, 'info');
+    emitUpdate();
+  }
+
+  // Returns
+  public getReturns(): ReportReturn[] {
+    return this.getItem<ReportReturn[]>(KEYS.RETURNS, []);
+  }
+
+  public saveReturn(ret: ReportReturn, actor?: User | null): void {
+    const list = this.getReturns();
+    const idx = list.findIndex((r) => r.id === ret.id);
+    if (idx >= 0) list[idx] = ret;
+    else list.unshift(ret);
+    this.setItem(KEYS.RETURNS, list);
+    void this.enqueueRemote('report_return', ret.id, 'upsert', ret);
+    this.addAuditLog(actor, idx >= 0 ? 'Return Updated' : 'Return Created', 'Reports', `${ret.returnNumber} — ${ret.title} (${ret.status}).`, 'info');
+    emitUpdate();
+  }
+
+  // Minutes, Documents & Templates
+  public getMinutes(): MinutesRecord[] {
+    return this.getItem<MinutesRecord[]>(KEYS.MINUTES, []);
+  }
+
+  public saveMinutes(record: MinutesRecord, actor?: User | null): void {
+    const list = this.getMinutes();
+    const idx = list.findIndex((m) => m.id === record.id);
+    const saved = { ...record, updatedAt: new Date().toISOString() };
+    if (idx >= 0) list[idx] = saved;
+    else list.unshift(saved);
+    this.setItem(KEYS.MINUTES, list);
+    void this.enqueueRemote('minutes', saved.id, 'upsert', saved);
+    this.addAuditLog(actor, idx >= 0 ? 'Minutes Updated' : 'Minutes Created', 'Documents', `${saved.referenceNumber} — ${saved.title}.`, 'info');
+    emitUpdate();
+  }
+
+  public getDocuments(): DocumentRecord[] {
+    return this.getItem<DocumentRecord[]>(KEYS.DOCUMENTS, []);
+  }
+
+  public saveDocument(doc: DocumentRecord, actor?: User | null): void {
+    const list = this.getDocuments();
+    const idx = list.findIndex((d) => d.id === doc.id);
+    if (idx >= 0) list[idx] = doc;
+    else list.unshift(doc);
+    this.setItem(KEYS.DOCUMENTS, list);
+    void this.enqueueRemote('document', doc.id, 'upsert', doc);
+    this.addAuditLog(actor, 'Document Uploaded', 'Documents', `${doc.title} (${doc.fileName}).`, 'info');
+    emitUpdate();
+  }
+
+  public deleteDocument(id: string, actor?: User | null): void {
+    const target = this.getDocuments().find((d) => d.id === id);
+    this.setItem(KEYS.DOCUMENTS, this.getDocuments().filter((d) => d.id !== id));
+    void this.enqueueRemote('document', id, 'delete', { id });
+    if (target) {
+      this.addAuditLog(actor, 'Document Deleted', 'Documents', `Removed ${target.title}.`, 'warning');
+    }
+    emitUpdate();
+  }
+
+  public getReportTemplates(): ReportTemplate[] {
+    return this.getItem<ReportTemplate[]>(KEYS.TEMPLATES, INITIAL_REPORT_TEMPLATES);
+  }
+
+  public saveReportTemplate(tpl: ReportTemplate, actor?: User | null): void {
+    const list = this.getReportTemplates();
+    const idx = list.findIndex((t) => t.id === tpl.id);
+    if (idx >= 0) list[idx] = tpl;
+    else list.push(tpl);
+    this.setItem(KEYS.TEMPLATES, list);
+    this.addAuditLog(actor, 'Template Saved', 'Documents', `Saved template: ${tpl.name}.`, 'info');
+    emitUpdate();
+  }
+
+  // Full JSON Backup Export
+  public exportBackupJson(): string {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      schemaVersion: '2.0',
+      settings: this.getSettings(),
+      assemblies: this.getAssemblies(),
+      officers: this.getOfficers(),
+      households: this.getHouseholds(),
+      householdLinks: this.getHouseholdLinks(),
+      members: this.getMembers(),
+      ministries: this.getMinistries(),
+      ministryMembers: this.getMinistryMembers(),
+      attendance: this.getAttendance(),
+      attendanceEntries: this.getAttendanceEntries(),
+      visitationPlans: this.getVisitationPlans(),
+      visitationRecords: this.getVisitationRecords(),
+      followUpTasks: this.getFollowUpTasks(),
+      financeCategories: this.getFinanceCategories(),
+      transactions: this.getTransactions(),
+      titheRecords: this.getTitheRecords(),
+      welfareEvents: this.getWelfareEvents(),
+      returns: this.getReturns(),
+      minutes: this.getMinutes(),
+      documents: this.getDocuments().map(({ dataUrl: _d, ...meta }) => meta),
+      templates: this.getReportTemplates(),
+      auditLogs: this.getAuditLogs(),
+    };
+    return JSON.stringify(payload, null, 2);
   }
 }
 
 export const storageService = new StorageService();
+storageService.init();

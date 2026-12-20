@@ -1,62 +1,74 @@
 # Buoho District Church Management System (CHMS)
+
 **The Church of Pentecost — Suame Area, Ghana**
 
-A production-ready Church Management System designed for Pentecostal church administration, membership registry, pastoral shepherding, officer directory, service attendance administration, smart WhatsApp officer welfare reconciliation, and official district return compilation.
+A mobile-first, offline-capable Church Management System built for house-to-house household data collection, membership care, officer administration, pastoral visitation (DVMS), service attendance, finance & tithe tracking, WhatsApp officers welfare reconciliation, minutes & documents, and official PDF reporting.
 
 ---
 
-## 🏛️ The 4 Authorized Portals & Credentials
+## Portals & Access Control
 
-The system operates 4 distinct portals governed by role and jurisdiction boundaries:
+The system operates **4 portals** governed by server-authenticated roles and jurisdiction boundaries (no role picker on login, no hardcoded demo passwords):
 
-| Portal | Role | Username | Password | Jurisdiction | Primary Capabilities |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **1. Superadmin** | `superadmin` | `admin` | `admin123` | Global (All assemblies) | System health, user accounts provisioning, audit logs, Supabase database configuration & baseline sync |
-| **2. Dist. Pastor** | `district_pastor` | `pastor.appiah` | `pastor123` | District-wide | Pastoral oversight, flock shepherding, new converts, district officers, **Officers Welfare (WhatsApp)**, district reports & returns |
-| **3. Secretariat** | `district_clerk` | `clerk.owusu` | `clerk123` | District-wide | Data compilation across all 5 local assemblies, smart WhatsApp welfare parsing, return submission & validation, PDF export |
-| **4. Local Presiding Elder** | `local_presiding_elder` | `elder.mensah` | `elder123` | Local Assembly (Buoho Central) | Local membership registry, new converts tracking, weekly service attendance, drafting local returns for secretariat |
+| Portal | Role(s) | Scope | Primary Responsibilities |
+| :--- | :--- | :--- | :--- |
+| **1. Superadmin** | `superadmin` | Global | System settings, branding/logo, user account provisioning, password resets, audit logs, perspective switching |
+| **2. District Pastor** | `district_pastor` | District-wide | Pastoral oversight, households, visitation planning/follow-ups, officers, attendance verification, welfare & reports |
+| **3. District Secretariat** | `district_clerk` | District-wide | Returns compilation, officer records & data verification, welfare reconciliation, finance ledger & audit PDFs |
+| **4. Local Assembly** | `local_presiding_elder`, `local_secretary` | Single assigned assembly | House-to-house collection, local households/members, attendance recording, local visitation, draft returns |
+
+On first launch when no administrator exists, the sign-in screen presents a one-time **Create Administrator** setup form to initialize your Superadmin account securely using `scrypt` password hashing.
 
 ---
 
-## 🚀 One-Click Supabase Integration & Deployment
+## 13 Buoho District Local Assemblies
 
-This application is ready to be pushed to **GitHub** and deployed to **Vercel** with **Supabase PostgreSQL**.
+Buoho Central · Sasa · Revival · Victory · English · Miracle · Bethel · Wioso · Atrama · Ampabame · Bomso · Maranatha · Akrowa
 
-### Step 1: Run Supabase SQL Schema
-1. Open your [Supabase Dashboard](https://database.new) and create a project.
-2. In the Supabase **SQL Editor**, open and execute the script in [`supabase/schema.sql`](./supabase/schema.sql).
-3. This creates all 10 tables (`districts`, `local_assemblies`, `system_users`, `church_officers`, `members`, `attendance_records`, `welfare_events`, `welfare_contributions`, `report_returns`, `audit_logs`) with Row Level Security (RLS) policies and initial district data.
+---
 
-### Step 2: Configure Environment Variables in Vercel
-In your Vercel Project Settings > **Environment Variables**, add:
+## Deploying to GitHub & Vercel
+
+This repository is structured for **zero-config Vercel deployment** (Vite frontend in `dist/` + serverless API functions in `/api/*`).
+
+### 1. Run Supabase SQL Migrations (Recommended for Durable Cloud Storage)
+1. Create or open your project in the [Supabase Dashboard](https://supabase.com/dashboard).
+2. In the **SQL Editor**, run:
+   - [`supabase/schema.sql`](./supabase/schema.sql) (if starting from an empty database)
+   - [`supabase/migrations/001_full_chms_schema.sql`](./supabase/migrations/001_full_chms_schema.sql) (safe additive migration adding households, relationships, visitation, ministries, finance/tithe, minutes, documents, `local_secretary`, `password_hash`, and jurisdiction-aware RLS policies)
+
+### 2. Configure Vercel Environment Variables
+In **Vercel Project Settings → Environment Variables**, add:
+
 ```env
 VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-public-key
-GEMINI_API_KEY=your-gemini-api-key # Optional for AI WhatsApp welfare parsing
+VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
+SESSION_SECRET=generate-a-long-random-string
+GEMINI_API_KEY=your-gemini-api-key
 ```
 
-### Step 3: Push to GitHub & Deploy
+- `SUPABASE_SERVICE_ROLE_KEY` enables durable server-side user accounts on Vercel serverless functions (`public.system_users`). Keep it **server-only** (never prefix with `VITE_`).
+- `SESSION_SECRET` ensures Bearer session tokens remain valid across Vercel serverless cold starts.
+- `GEMINI_API_KEY` is optional; without it, WhatsApp welfare extraction automatically falls back to deterministic local parsing.
+
+### 3. Push to GitHub & Import in Vercel
 ```bash
 git add .
-git commit -m "Buoho District CHMS production release"
+git commit -m "Production-ready Buoho District CHMS"
 git push origin main
 ```
-Vercel will automatically build and deploy the application.
+
+Vercel detects Vite automatically (`buildCommand: npm run build`, `outputDirectory: dist`) and exposes all `/api/*` serverless routes.
 
 ---
 
-## 📱 Mobile & Tablet Responsive Architecture
-- Responsive drawer navigation and adaptive sidebar on tablets and phones.
-- Dynamic mobile bottom action bar customized to active portal.
-- Full card-view fallbacks for directories and tables on mobile handsets.
-- Real PDF export for official monthly returns and welfare contribution ledgers via jsPDF.
+## Local Development
 
----
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
 
-## 📜 Ecclesiastical Baseline
-- **District**: Buoho District
-- **Area**: Suame Area
-- **Assemblies**: Buoho Central, Ayigya, Afrancho, Tetrem, Bremang Extension
-- **District Minister**: Ps. Thomas Appiah
-- **District Clerk**: Bro. Daniel Owusu
-- **Headquarters Assembly**: Buoho Central Assembly
+Run `npm run lint` (`tsc --noEmit`) and `npm run build` before pushing changes.

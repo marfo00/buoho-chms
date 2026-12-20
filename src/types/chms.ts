@@ -1,6 +1,10 @@
-export type JurisdictionLevel = 'global' | 'district' | 'local';
+export type JurisdictionLevel = 'global' | 'area' | 'district' | 'local';
 
-export type PortalType = 'superadmin' | 'district_pastor' | 'district_secretariat' | 'local_assembly';
+export type PortalType =
+  | 'superadmin'
+  | 'district_pastor'
+  | 'district_secretariat'
+  | 'local_assembly';
 
 export type Role =
   | 'superadmin'
@@ -14,6 +18,10 @@ export type Permission =
   | 'members.create'
   | 'members.edit'
   | 'members.delete'
+  | 'households.view'
+  | 'households.create'
+  | 'households.edit'
+  | 'households.gps'
   | 'new_members.view'
   | 'new_members.create'
   | 'new_members.verify'
@@ -26,14 +34,24 @@ export type Permission =
   | 'attendance.verify'
   | 'attendance.export'
   | 'attendance.admin'
+  | 'visitation.view'
+  | 'visitation.plan'
+  | 'visitation.record'
+  | 'visitation.verify'
+  | 'ministries.view'
+  | 'ministries.manage'
   | 'finance.view'
   | 'finance.record'
   | 'finance.verify'
   | 'finance.export'
+  | 'tithe.view'
+  | 'tithe.record'
   | 'welfare.view'
   | 'welfare.create'
   | 'welfare.verify'
   | 'welfare.export'
+  | 'documents.view'
+  | 'documents.manage'
   | 'reports.view'
   | 'reports.create'
   | 'reports.export'
@@ -47,6 +65,23 @@ export type Permission =
   | 'districts.manage'
   | 'pastoral.view'
   | 'pastoral.edit';
+
+export type VerificationStatus =
+  | 'Verified'
+  | 'Unverified'
+  | 'Pending Verification'
+  | 'Imported'
+  | 'Incomplete'
+  | 'Archived';
+
+export type SyncStatus =
+  | 'saved_local'
+  | 'pending_sync'
+  | 'synced'
+  | 'sync_failed'
+  | 'conflict';
+
+export type DataOrigin = 'manual' | 'field_collection' | 'imported' | 'whatsapp_extract';
 
 export interface User {
   id: string;
@@ -66,6 +101,7 @@ export interface User {
   lastLogin: string;
   createdAt: string;
   permissions: Permission[];
+  linkedOfficerId?: string;
 }
 
 export type OfficerRole =
@@ -81,49 +117,144 @@ export interface ChurchOfficer {
   fullName: string;
   gender: 'Male' | 'Female';
   phone: string;
-  email: string;
+  email?: string;
   officerRole: OfficerRole;
   districtId: string;
   districtName: string;
   localAssemblyId: string;
   localAssemblyName: string;
-  status: 'Active' | 'On Leave' | 'Emeritus';
-  dateOrdained: string;
+  status: 'Active' | 'On Leave' | 'Emeritus' | 'Archived';
+  dateOrdained?: string;
   photoUrl?: string;
   notes?: string;
-  linkedUserId?: string; // Optional link to a system login account
+  linkedUserId?: string;
+  verificationStatus: VerificationStatus;
+  verificationIssues?: string[];
+  dataOrigin: DataOrigin;
+  updatedAt?: string;
 }
 
 export type MembershipStatus =
   | 'Full Member'
   | 'New Convert'
+  | 'Visitor'
   | 'Transferred In'
-  | 'Transferred Out';
+  | 'Transferred Out'
+  | 'Inactive';
 
 export type AgeClass = 'Adult' | 'Teen' | 'Child';
 
+export type FamilyRelationshipType =
+  | 'Head'
+  | 'Husband'
+  | 'Wife'
+  | 'Father'
+  | 'Mother'
+  | 'Son'
+  | 'Daughter'
+  | 'Brother'
+  | 'Sister'
+  | 'Guardian'
+  | 'Dependent'
+  | 'Relative'
+  | 'Other';
+
+export interface GpsLocation {
+  latitude: number;
+  longitude: number;
+  accuracy?: number;
+  capturedAt: string;
+}
+
+export interface Household {
+  id: string;
+  householdCode: string;
+  name: string;
+  districtId: string;
+  localAssemblyId: string;
+  localAssemblyName: string;
+  community: string;
+  residentialAddress: string;
+  digitalAddress?: string;
+  landmark?: string;
+  directions?: string;
+  gps?: GpsLocation;
+  headMemberId?: string;
+  headName?: string;
+  primaryPhone?: string;
+  notes?: string;
+  verificationStatus: VerificationStatus;
+  verificationIssues?: string[];
+  syncStatus: SyncStatus;
+  dataOrigin: DataOrigin;
+  isDraft?: boolean;
+  recordedByUserId: string;
+  recordedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HouseholdMemberLink {
+  id: string;
+  householdId: string;
+  memberId: string;
+  relationshipToHead: FamilyRelationshipType;
+  isHead: boolean;
+  guardianMemberId?: string;
+  notes?: string;
+  createdAt: string;
+}
+
 export interface Member {
   id: string;
+  memberCode?: string;
   fullName: string;
-  gender: 'Male' | 'Female';
+  firstName?: string;
+  lastName?: string;
+  gender?: 'Male' | 'Female' | 'Unknown';
+  dateOfBirth?: string;
+  approximateAge?: number;
+  nationality?: string;
   phone: string;
+  alternatePhone?: string;
   email?: string;
+  householdId?: string;
+  relationshipToHead?: FamilyRelationshipType;
   localAssemblyId: string;
   localAssemblyName: string;
   districtId: string;
   membershipStatus: MembershipStatus;
   ageClass: AgeClass;
   dateJoined: string;
+  dateConverted?: string;
+  dateBaptized?: string;
+  previousChurch?: string;
   address: string;
+  digitalAddress?: string;
+  educationLevel?: string;
   occupation?: string;
+  employmentStatus?: string;
+  skills?: string[];
   maritalStatus?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  nextOfKinName?: string;
+  nextOfKinPhone?: string;
   waterBaptized: boolean;
   holyGhostBaptized: boolean;
   communicant: boolean;
+  ministryIds?: string[];
   photoUrl?: string;
   pastoralNotes?: string;
   lastVisited?: string;
   followUpNeeded?: boolean;
+  verificationStatus: VerificationStatus;
+  verificationIssues?: string[];
+  syncStatus: SyncStatus;
+  dataOrigin: DataOrigin;
+  recordedBy?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface LocalAssembly {
@@ -133,22 +264,64 @@ export interface LocalAssembly {
   districtId: string;
   districtName: string;
   location: string;
+  community?: string;
   presidingElderName: string;
+  presidingElderOfficerId?: string;
   secretaryName: string;
   phone: string;
-  establishedYear: number;
+  email?: string;
+  establishedYear?: number;
   totalMembersCount?: number;
   officersCount?: number;
+  gps?: GpsLocation;
+  status: 'Active' | 'Planting' | 'Archived';
+  verificationStatus: VerificationStatus;
+  notes?: string;
 }
 
 export interface District {
   id: string;
   name: string;
+  code?: string;
   areaName: string;
+  nationalHqName?: string;
+  country: string;
+  region?: string;
   pastorName: string;
   clerkName: string;
   headquartersAssembly: string;
+  address?: string;
   phone: string;
+  email?: string;
+  currencyCode: string;
+  currencySymbol: string;
+  timezone: string;
+  dateFormat: string;
+  logoUrl?: string;
+}
+
+export interface Ministry {
+  id: string;
+  name: string;
+  code: string;
+  description?: string;
+  districtId: string;
+  localAssemblyId?: string; // undefined = district-wide template
+  leaderName?: string;
+  leaderOfficerId?: string;
+  secretaryName?: string;
+  meetingSchedule?: string;
+  status: 'Active' | 'Inactive';
+  createdAt: string;
+}
+
+export interface MinistryMember {
+  id: string;
+  ministryId: string;
+  memberId: string;
+  roleInMinistry: 'Leader' | 'Assistant Leader' | 'Secretary' | 'Treasurer' | 'Executive' | 'Member';
+  joinedAt: string;
+  status: 'Active' | 'Inactive';
 }
 
 export type ServiceType =
@@ -157,7 +330,23 @@ export type ServiceType =
   | 'Prayer & Fasting'
   | 'Bible Study / Cell'
   | 'Communion'
-  | 'Special Revival';
+  | 'Special Revival'
+  | 'Youth Service'
+  | 'Ministry Meeting';
+
+export type AttendanceStatus = 'Present' | 'Absent' | 'Excused' | 'Visitor';
+
+export interface AttendanceEntry {
+  id: string;
+  sessionId: string;
+  memberId?: string;
+  memberName: string;
+  gender?: 'Male' | 'Female' | 'Unknown';
+  ageClass?: AgeClass;
+  status: AttendanceStatus;
+  notes?: string;
+  markedAt: string;
+}
 
 export interface AttendanceRecord {
   id: string;
@@ -165,13 +354,164 @@ export interface AttendanceRecord {
   date: string;
   localAssemblyId: string;
   localAssemblyName: string;
+  districtId: string;
+  mode: 'individual' | 'aggregate';
   adultMen: number;
   adultWomen: number;
   youth: number;
   children: number;
+  visitors: number;
+  absentCount?: number;
+  excusedCount?: number;
   total: number;
+  notes?: string;
   verified: boolean;
+  verifiedBy?: string;
+  verifiedAt?: string;
   recordedBy: string;
+  recordedByUserId?: string;
+  syncStatus?: SyncStatus;
+  createdAt?: string;
+}
+
+export type VisitationPurpose =
+  | 'New Convert Follow-Up'
+  | 'Member Care'
+  | 'Absentee Check-In'
+  | 'Hospital / Sick Visit'
+  | 'Bereavement / Comfort'
+  | 'Family Counseling'
+  | 'House-to-House Census'
+  | 'Leadership Visit'
+  | 'Other';
+
+export type VisitationStatus = 'Planned' | 'In Progress' | 'Completed' | 'Cancelled' | 'Rescheduled';
+
+export interface VisitationPlan {
+  id: string;
+  title: string;
+  purpose: VisitationPurpose;
+  districtId: string;
+  localAssemblyId: string;
+  localAssemblyName: string;
+  householdId?: string;
+  householdName?: string;
+  memberId?: string;
+  memberName?: string;
+  scheduledDate: string;
+  scheduledTime?: string;
+  assignedTeam: string[]; // officer/user names
+  leadOfficerName: string;
+  status: VisitationStatus;
+  priority: 'Low' | 'Normal' | 'High' | 'Urgent';
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VisitationRecord {
+  id: string;
+  planId?: string;
+  districtId: string;
+  localAssemblyId: string;
+  localAssemblyName: string;
+  householdId?: string;
+  householdName?: string;
+  memberId?: string;
+  memberName?: string;
+  visitDate: string;
+  startedAt?: string;
+  arrivedAt?: string;
+  completedAt?: string;
+  teamMembers: string[];
+  presentMembers: string[];
+  absentMembers: string[];
+  purpose: VisitationPurpose;
+  summary: string;
+  prayerRequests?: string;
+  counselingNotes?: string;
+  followUpRequired: boolean;
+  nextVisitDate?: string;
+  gps?: GpsLocation;
+  recordedBy: string;
+  syncStatus: SyncStatus;
+  createdAt: string;
+}
+
+export interface FollowUpTask {
+  id: string;
+  visitationRecordId?: string;
+  districtId: string;
+  localAssemblyId: string;
+  localAssemblyName: string;
+  householdId?: string;
+  memberId?: string;
+  subjectName: string;
+  title: string;
+  details?: string;
+  assignedTo: string;
+  dueDate: string;
+  priority: 'Low' | 'Normal' | 'High' | 'Urgent';
+  status: 'Open' | 'In Progress' | 'Completed' | 'Overdue';
+  completedAt?: string;
+  resolutionNotes?: string;
+  createdAt: string;
+}
+
+export type FinanceEntryType = 'Income' | 'Expense';
+
+export interface FinanceCategory {
+  id: string;
+  name: string;
+  type: FinanceEntryType;
+  code: string;
+  description?: string;
+  isSystem?: boolean;
+}
+
+export interface FinancialTransaction {
+  id: string;
+  referenceNumber: string;
+  districtId: string;
+  localAssemblyId?: string;
+  localAssemblyName?: string;
+  type: FinanceEntryType;
+  categoryId: string;
+  categoryName: string;
+  amount: number;
+  currency: string;
+  date: string;
+  paymentMethod: 'Cash' | 'Mobile Money' | 'Bank Transfer' | 'Cheque' | 'Other';
+  payerOrPayee?: string;
+  description: string;
+  recordedBy: string;
+  verificationStatus: 'Draft' | 'Pending Verification' | 'Verified' | 'Locked';
+  verifiedBy?: string;
+  verifiedAt?: string;
+  lockedAt?: string;
+  syncStatus: SyncStatus;
+  createdAt: string;
+}
+
+export interface TitheRecord {
+  id: string;
+  receiptNumber: string;
+  districtId: string;
+  localAssemblyId: string;
+  localAssemblyName: string;
+  memberId?: string;
+  contributorName: string;
+  amount: number;
+  currency: string;
+  periodMonth: string; // e.g. 2026-12
+  datePaid: string;
+  paymentMethod: 'Cash' | 'Mobile Money' | 'Bank Transfer' | 'Other';
+  notes?: string;
+  recordedBy: string;
+  verificationStatus: 'Pending Verification' | 'Verified' | 'Locked';
+  verifiedBy?: string;
+  createdAt: string;
 }
 
 export type WelfareEventType =
@@ -199,6 +539,7 @@ export interface WelfareContribution {
   isJoint: boolean;
   paymentStatus: 'Declared' | 'Received & Verified';
   verifiedAt?: string;
+  isDuplicateWarning?: boolean;
   notes?: string;
 }
 
@@ -207,7 +548,7 @@ export interface WelfareEvent {
   title: string;
   eventType: WelfareEventType;
   recipient: string;
-  declaredTotal: number;
+  declaredTotal: number | null; // null when source message has no declared total
   calculatedTotal: number;
   reconciled: boolean;
   difference: number;
@@ -242,6 +583,8 @@ export interface ReportReturn {
   submittedBy: string;
   submittedRole: string;
   status: 'Draft' | 'Submitted' | 'Approved';
+  approvedBy?: string;
+  approvedAt?: string;
   createdAt: string;
   dataSummary: {
     totalMembers: number;
@@ -255,6 +598,59 @@ export interface ReportReturn {
   };
 }
 
+export interface MinutesRecord {
+  id: string;
+  referenceNumber: string;
+  title: string;
+  meetingType: 'District Council' | 'Presbytery' | 'Local Session' | 'Secretariat' | 'Ministry Executive' | 'General';
+  meetingDate: string;
+  districtId: string;
+  localAssemblyId?: string;
+  localAssemblyName?: string;
+  venue?: string;
+  chairperson: string;
+  secretary: string;
+  attendees: string[];
+  agenda: string;
+  discussion: string;
+  decisions: string;
+  actionItems: { id: string; text: string; owner: string; dueDate?: string; completed: boolean }[];
+  status: 'Draft' | 'Submitted' | 'Approved';
+  approvedBy?: string;
+  approvedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentRecord {
+  id: string;
+  title: string;
+  category: 'Minutes' | 'Official Letter' | 'Circular' | 'Policy' | 'Financial Sheet' | 'Return' | 'Census' | 'Other';
+  fileName: string;
+  fileType: string;
+  fileSizeBytes: number;
+  storagePath?: string;
+  dataUrl?: string; // small client-side attachments when cloud storage isn't configured
+  districtId: string;
+  localAssemblyId?: string;
+  localAssemblyName?: string;
+  visibility: 'district' | 'local' | 'restricted';
+  description?: string;
+  uploadedBy: string;
+  createdAt: string;
+}
+
+export interface ReportTemplate {
+  id: string;
+  name: string;
+  category: 'Pastoral' | 'Administrative' | 'Financial' | 'Visitation' | 'Attendance' | 'Welfare' | 'Census';
+  description: string;
+  fields: { key: string; label: string; type: 'text' | 'textarea' | 'date' | 'number' }[];
+  defaultHeader: string;
+  isSystem?: boolean;
+  createdAt: string;
+}
+
 export interface AuditLog {
   id: string;
   timestamp: string;
@@ -265,4 +661,53 @@ export interface AuditLog {
   module: string;
   details: string;
   severity: 'info' | 'warning' | 'critical';
+}
+
+export interface AppSettings {
+  organizationName: string;
+  areaName: string;
+  districtName: string;
+  districtCode: string;
+  country: string;
+  region: string;
+  headquartersAssembly: string;
+  pastorName: string;
+  clerkName: string;
+  contactPhone: string;
+  contactEmail: string;
+  currencyCode: string;
+  currencySymbol: string;
+  timezone: string;
+  dateFormat: string;
+  logoLabel: string;
+  logoUrl?: string;
+  updatedAt?: string;
+}
+
+export interface SyncQueueItem {
+  id: string;
+  idempotencyKey: string;
+  entityType:
+    | 'household'
+    | 'member'
+    | 'household_link'
+    | 'officer'
+    | 'attendance'
+    | 'visitation_plan'
+    | 'visitation_record'
+    | 'follow_up'
+    | 'finance'
+    | 'tithe'
+    | 'welfare_event'
+    | 'report_return'
+    | 'minutes'
+    | 'document';
+  entityId: string;
+  operation: 'upsert' | 'delete';
+  payload: unknown;
+  status: 'pending' | 'syncing' | 'failed' | 'conflict' | 'synced';
+  attempts: number;
+  lastError?: string;
+  createdAt: string;
+  updatedAt: string;
 }

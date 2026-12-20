@@ -1,28 +1,24 @@
 import { GoogleGenAI } from '@google/genai';
+import { applySecurityHeaders, GenericReq, GenericRes, parseJsonBody } from './_lib/authCore.js';
 
-interface ApiRequest {
-  method?: string;
-  body?: any;
-}
-
-interface ApiResponse {
-  status: (code: number) => { json: (data: any) => void };
-  json: (data: any) => void;
-}
-
-export default async function handler(req: ApiRequest, res: ApiResponse) {
+export default async function handler(req: GenericReq, res: GenericRes) {
+  applySecurityHeaders(res);
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { text } = req.body || {};
+  const body = parseJsonBody(req.body);
+  const text = String(body.text || '').trim();
   if (!text) {
     return res.status(400).json({ error: 'Text is required' });
+  }
+  if (text.length > 40_000) {
+    return res.status(400).json({ error: 'Message is too long (max 40,000 characters).' });
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return res.json({
+    return res.status(200).json({
       useFallback: true,
       message: 'Gemini API key not configured, using local rule extractor',
     });
@@ -39,13 +35,13 @@ ${text}
 Extract structured JSON with the following schema:
 {
   "eventType": "Retirement" | "Bereavement" | "Wedding" | "Medical Support" | "Emergency Support" | "Appreciation" | "Birthday" | "Funeral" | "Transfer" | "Other",
-  "recipient": string (e.g. "Dns. Ernestina Nketiah" or recipient name if mentioned, else ""),
-  "declaredTotal": number (the declared total sum mentioned in the text, or null if not explicitly stated),
-  "paymentInfo": string (e.g. "MoMo: 0244123456 - Buoho District Welfare Fund"),
+  "recipient": string,
+  "declaredTotal": number | null (MUST be null if not explicitly stated in the text; never guess or compute),
+  "paymentInfo": string,
   "contributions": [
     {
-      "rawLine": string (the exact line from the message),
-      "contributorName": string (e.g. "Eld. Kwame Mensah" or "Ps. Thomas & Mrs. Eva Appiah"),
+      "rawLine": string,
+      "contributorName": string,
       "amount": number,
       "isJoint": boolean,
       "notes": string
@@ -53,6 +49,7 @@ Extract structured JSON with the following schema:
   ]
 }
 
+Keep joint contributions unsplit as a single entry with isJoint=true.
 Return ONLY valid JSON matching this schema without markdown fences.`;
 
     const response = await ai.models.generateContent({
@@ -65,9 +62,10 @@ Return ONLY valid JSON matching this schema without markdown fences.`;
 
     const contentText = response.text || '{}';
     const parsed = JSON.parse(contentText);
-    return res.json({ success: true, data: parsed });
-  } catch (error: any) {
-    console.error('Error with Gemini API:', error);
-    return res.json({ useFallback: true, error: error.message });
+    return res.status(200).json({ success: true, data: parsed });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Extraction service error';
+    console.error('Error with Gemini API:', message);
+    return res.status(200).json({ useFallback: true, error: message });
   }
 }
