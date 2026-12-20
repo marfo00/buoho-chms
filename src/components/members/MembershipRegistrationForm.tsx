@@ -211,7 +211,7 @@ export const MembershipRegistrationForm: React.FC<MembershipRegistrationFormProp
   const [savedOutcome, setSavedOutcome] = useState<{
     member: Member;
     household: Household | null;
-    mode: 'supabase' | 'local';
+    mode: 'firestore' | 'local';
     warning?: string;
   } | null>(null);
 
@@ -412,8 +412,8 @@ export const MembershipRegistrationForm: React.FC<MembershipRegistrationFormProp
     };
     const res = await storageService.saveMembershipDraft(draft);
     notify(
-      res.mode === 'supabase'
-        ? `Draft "${displayName}" saved to Supabase.`
+      res.mode === 'firestore'
+        ? `Draft "${displayName}" saved to Firestore.`
         : `Draft "${displayName}" saved locally on this device.`,
       'success'
     );
@@ -936,16 +936,16 @@ export const MembershipRegistrationForm: React.FC<MembershipRegistrationFormProp
         <div className="p-6 space-y-4 text-sm">
           <div
             className={`p-3.5 rounded-xl border text-xs leading-relaxed ${
-              savedOutcome.mode === 'supabase'
+              savedOutcome.mode === 'firestore'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : savedOutcome.warning
                 ? 'bg-amber-50 border-amber-200 text-amber-900'
                 : 'bg-blue-50 border-blue-200 text-blue-900'
             }`}
           >
-            {savedOutcome.mode === 'supabase' ? (
+            {savedOutcome.mode === 'firestore' ? (
               <span>
-                <strong>Confirmed in Database:</strong> Record was written and confirmed in Supabase.
+                <strong>Confirmed in Database:</strong> Record was written and confirmed in Firestore.
               </span>
             ) : savedOutcome.warning ? (
               <span>

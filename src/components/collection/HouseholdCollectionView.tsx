@@ -20,7 +20,7 @@ import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { HouseholdDraft, indexedDbService } from '../../services/indexedDbService';
 import { compressImageFile } from '../../lib/imageUtils';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import { isFirebaseConfigured } from '../../lib/firebase';
 import {
   AgeClass,
   FamilyRelationshipType,
@@ -326,7 +326,7 @@ export const HouseholdCollectionView: React.FC<{ onNavigate?: (tab: string) => v
       notes: form.notes.trim() || undefined,
       verificationStatus: isIncomplete ? 'Incomplete' : 'Unverified',
       verificationIssues: issues.length > 0 ? issues : undefined,
-      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      syncStatus: isFirebaseConfigured() ? 'pending_sync' : 'saved_local',
       dataOrigin: 'field_collection',
       recordedByUserId: currentUser?.id || '',
       recordedByName: currentUser?.name || 'Enumerator',
@@ -433,7 +433,7 @@ export const HouseholdCollectionView: React.FC<{ onNavigate?: (tab: string) => v
     await indexedDbService.deleteDraft(form.draftId);
     await reloadLocal();
 
-    const syncLabel = isSupabaseConfigured() ? 'Queued for Sync' : 'Saved Locally (Offline Ready)';
+    const syncLabel = isFirebaseConfigured() ? 'Queued for Sync' : 'Saved Locally (Offline Ready)';
     setSavedSummary({ householdCode, memberCount: savedMembersCount, syncLabel });
     setStep(6);
     notify(`Saved household ${householdCode} with ${savedMembersCount} member(s).`, 'success');

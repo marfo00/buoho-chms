@@ -1,0 +1,632 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net — default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function myProfilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(myProfilePath());
+    }
+
+    function myProfile() {
+      return get(myProfilePath()).data;
+    }
+
+    function isActiveUser() {
+      return hasProfile() && myProfile().status == 'active';
+    }
+
+    function isSuperadmin() {
+      return isActiveUser() && myProfile().role == 'superadmin';
+    }
+
+    function isDistrictRole() {
+      return isActiveUser()
+        && (myProfile().role == 'district_pastor' || myProfile().role == 'district_clerk');
+    }
+
+    function isDistrictPastor() {
+      return isActiveUser() && myProfile().role == 'district_pastor';
+    }
+
+    function isLocalRole() {
+      return isActiveUser()
+        && (myProfile().role == 'local_presiding_elder' || myProfile().role == 'local_secretary');
+    }
+
+    function hasExtraPermission(perm) {
+      return isActiveUser()
+        && ('extraPermissions' in myProfile())
+        && (myProfile().extraPermissions is list)
+        && (perm in myProfile().extraPermissions);
+    }
+
+    function canReadDistrict(districtId) {
+      return isSuperadmin() || (isDistrictRole() && myProfile().districtId == districtId);
+    }
+
+    function canReadAssembly(districtId, assemblyId) {
+      return canReadDistrict(districtId)
+        || (isLocalRole() && myProfile().districtId == districtId && myProfile().assemblyId == assemblyId);
+    }
+
+    function canWriteAssembly(districtId, assemblyId) {
+      return canReadDistrict(districtId)
+        || (isLocalRole() && myProfile().districtId == districtId && myProfile().assemblyId == assemblyId);
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidDistrictId(data) {
+      return data.districtId is string && data.districtId.size() >= 1 && data.districtId.size() <= 64 && data.districtId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAssemblyId(data) {
+      return data.localAssemblyId is string && data.localAssemblyId.size() >= 1 && data.localAssemblyId.size() <= 64 && data.localAssemblyId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // 3. Entity Validation Blueprints (called on both create and update)
+    function isValidUserAccount(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 48 && data.username.matches('^[a-z0-9._-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.role in ['superadmin', 'district_pastor', 'district_clerk', 'local_presiding_elder', 'local_secretary']
+        && data.portalType in ['superadmin', 'district_pastor', 'district_secretariat', 'local_assembly']
+        && data.jurisdictionLevel in ['global', 'area', 'district', 'local']
+        && isValidDistrictId(data)
+        && data.status in ['active', 'locked', 'inactive']
+        && isOptString(data, 'email', 160)
+        && isOptString(data, 'authEmail', 180)
+        && isOptString(data, 'phone', 32)
+        && isOptString(data, 'districtName', 120)
+        && isOptString(data, 'assemblyId', 64)
+        && isOptString(data, 'assemblyName', 120)
+        && isOptString(data, 'linkedOfficerId', 64)
+        && isOptString(data, 'lastLogin', 64)
+        && isOptString(data, 'createdAt', 64)
+        && isOptString(data, 'updatedAt', 64)
+        && (!('extraPermissions' in data) || (data.extraPermissions is list && data.extraPermissions.size() <= 10));
+    }
+
+    function isValidBootstrap(data) {
+      return data.keys().hasAll(['initialized', 'superadminUid'])
+        && data.keys().hasOnly(['initialized', 'superadminUid', 'initializedAt'])
+        && data.initialized == true
+        && data.superadminUid is string && data.superadminUid == request.auth.uid
+        && isOptString(data, 'initializedAt', 64);
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['organizationName', 'districtName'])
+        && data.organizationName is string && data.organizationName.size() >= 2 && data.organizationName.size() <= 140
+        && data.districtName is string && data.districtName.size() >= 2 && data.districtName.size() <= 120
+        && isOptString(data, 'areaName', 120)
+        && isOptString(data, 'districtCode', 40)
+        && isOptString(data, 'country', 80)
+        && isOptString(data, 'region', 80)
+        && isOptString(data, 'headquartersAssembly', 120)
+        && isOptString(data, 'pastorName', 120)
+        && isOptString(data, 'clerkName', 120)
+        && isOptString(data, 'contactPhone', 40)
+        && isOptString(data, 'contactEmail', 160)
+        && isOptString(data, 'currencyCode', 12)
+        && isOptString(data, 'currencySymbol', 12)
+        && isOptString(data, 'timezone', 64)
+        && isOptString(data, 'dateFormat', 32)
+        && isOptString(data, 'logoLabel', 80)
+        && isOptString(data, 'logoUrl', 600);
+    }
+
+    function isValidDistrict(data) {
+      return data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && isOptString(data, 'code', 32)
+        && isOptString(data, 'areaName', 120)
+        && isOptString(data, 'country', 80)
+        && isOptString(data, 'pastorName', 120)
+        && isOptString(data, 'clerkName', 120);
+    }
+
+    function isValidAssembly(data) {
+      return data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && isValidDistrictId(data)
+        && data.status in ['Active', 'Planting', 'Archived']
+        && isOptString(data, 'code', 32)
+        && isOptString(data, 'location', 180)
+        && isOptString(data, 'community', 120);
+    }
+
+    function isValidOfficer(data) {
+      return data.id is string && isValidId(data.id)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140
+        && data.gender in ['Male', 'Female']
+        && data.officerRole in ['Pastor', "Pastor's Wife", 'Presiding Elder', 'Elder', 'Deacon', 'Deaconess']
+        && isValidDistrictId(data)
+        && isValidAssemblyId(data)
+        && data.status in ['Active', 'On Leave', 'Emeritus', 'Archived']
+        && isOptString(data, 'phone', 32)
+        && isOptString(data, 'email', 160)
+        && isOptString(data, 'photoUrl', 500);
+    }
+
+    function isValidHousehold(data) {
+      return data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && isValidDistrictId(data)
+        && isValidAssemblyId(data)
+        && isOptString(data, 'householdCode', 48)
+        && isOptString(data, 'community', 120)
+        && isOptString(data, 'residentialAddress', 240)
+        && isOptString(data, 'digitalAddress', 64)
+        && isOptString(data, 'notes', 2000);
+    }
+
+    function isValidHouseholdLink(data) {
+      return data.id is string && isValidId(data.id)
+        && data.householdId is string && isValidId(data.householdId)
+        && data.memberId is string && isValidId(data.memberId)
+        && isValidDistrictId(data)
+        && isValidAssemblyId(data)
+        && data.relationshipToHead is string && data.relationshipToHead.size() <= 48;
+    }
+
+    function isValidMember(data) {
+      return data.id is string && isValidId(data.id)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 160
+        && isValidDistrictId(data)
+        && isValidAssemblyId(data)
+        && data.membershipStatus in ['Full Member', 'New Convert', 'Visitor', 'Transferred In', 'Transferred Out', 'Inactive']
+        && data.ageClass in ['Adult', 'Teen', 'Child']
+        && isOptString(data, 'phone', 32)
+        && isOptString(data, 'alternatePhone', 32)
+        && isOptString(data, 'email', 160)
+        && isOptString(data, 'photoUrl', 500)
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'pastoralNotes', 4000);
+    }
+
+    function isValidPastoralNote(data) {
+      return data.keys().hasAll(['memberId', 'districtId', 'localAssemblyId', 'notes'])
+        && data.keys().hasOnly(['memberId', 'districtId', 'localAssemblyId', 'notes', 'updatedBy', 'updatedAt'])
+        && data.memberId is string && isValidId(data.memberId)
+        && isValidDistrictId(data)
+        && isValidAssemblyId(data)
+        && data.notes is string && data.notes.size() <= 8000
+        && isOptString(data, 'updatedBy', 120)
+        && isOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidRelationship(data) {
+      return data.id is string && isValidId(data.id)
+        && isValidDistrictId(data)
+        && isValidAssemblyId(data)
+        && data.personId is string && isValidId(data.personId)
+        && data.relatedMemberId is string && isValidId(data.relatedMemberId)
+        && data.personId != data.relatedMemberId
+        && data.relationshipType is string && data.relationshipType.size() >= 2 && data.relationshipType.size() <= 48
+        && isOptString(data, 'notes', 500)
+        && isOptString(data, 'startDate', 32)
+        && isOptString(data, 'endDate', 32);
+    }
+
+    function isValidMinistry(data) {
+      return data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && isValidDistrictId(data)
+        && data.status in ['Active', 'Inactive']
+        && isOptString(data, 'code', 32);
+    }
+
+    function isValidMinistryMember(data) {
+      return data.id is string && isValidId(data.id)
+        && data.ministryId is string && isValidId(data.ministryId)
+        && data.memberId is string && isValidId(data.memberId)
+        && isValidDistrictId(data)
+        && isValidAssemblyId(data);
+    }
+
+    function isValidAttendance(data) {
+      return data.id is string && isValidId(data.id)
+        && isValidDistrictId(data)
+        && isValidAssemblyId(data)
+        && data.date is string && data.date.size() <= 32
+        && data.total is number && data.total >= 0;
+    }
+
+    function isValidAttendanceEntry(data) {
+      return data.id is string && isValidId(data.id)
+        && data.sessionId is string && isValidId(data.sessionId)
+        && data.status in ['Present', 'Absent', 'Excused', 'Visitor']
+        && isValidDistrictId(data)
+        && isValidAssemblyId(data);
+    }
+
+    function isValidVisitation(data) {
+      return data.id is string && isValidId(data.id)
+        && isValidDistrictId(data)
+        && isValidAssemblyId(data)
+        && isOptString(data, 'title', 160)
+        && isOptString(data, 'summary', 4000)
+        && isOptString(data, 'notes', 2000);
+    }
+
+    function isValidFinancial(data) {
+      return data.id is string && isValidId(data.id)
+        && isValidDistrictId(data)
+        && data.amount is number && data.amount >= 0
+        && isOptString(data, 'localAssemblyId', 64)
+        && isOptString(data, 'description', 600)
+        && isOptString(data, 'verificationStatus', 40);
+    }
+
+    function isValidWelfareEvent(data) {
+      return data.id is string && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && isValidDistrictId(data)
+        && data.status in ['Draft', 'Under Review', 'Verified', 'Locked'];
+    }
+
+    function isValidReturn(data) {
+      return data.id is string && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.status in ['Draft', 'Submitted', 'Approved']
+        && isValidDistrictId(data)
+        && isOptString(data, 'localAssemblyId', 64);
+    }
+
+    function isValidDocMeta(data) {
+      return data.id is string && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
+        && isValidDistrictId(data)
+        && isOptString(data, 'localAssemblyId', 64)
+        && isOptString(data, 'storagePath', 360)
+        && isOptString(data, 'description', 1000);
+    }
+
+    function isValidFormConfig(data) {
+      return data.id is string && isValidId(data.id)
+        && data.version is number && data.version >= 1
+        && data.status in ['draft', 'published']
+        && data.sections is list && data.sections.size() <= 30;
+    }
+
+    function isValidDraft(data) {
+      return data.id is string && isValidId(data.id)
+        && isValidDistrictId(data)
+        && data.assemblyId is string && isValidId(data.assemblyId)
+        && data.recordedByUserId is string && data.recordedByUserId == request.auth.uid;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'timestamp', 'userId', 'userName', 'role', 'action', 'module', 'details', 'severity'])
+        && data.keys().hasOnly(['id', 'timestamp', 'userId', 'userName', 'role', 'action', 'module', 'details', 'severity'])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && data.userId == request.auth.uid
+        && data.action is string && data.action.size() <= 120
+        && data.module is string && data.module.size() <= 64
+        && data.details is string && data.details.size() <= 1500
+        && data.severity in ['info', 'warning', 'critical'];
+    }
+
+    // 4. System Bootstrap Sentinel (permanent once created)
+    match /system/bootstrap {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn() && isValidBootstrap(incoming()) && !exists(/databases/$(database)/documents/system/bootstrap);
+      allow update, delete: if false;
+    }
+
+    // 5. System Settings
+    match /system/settings {
+      allow get: if isActiveUser();
+      allow list: if false;
+      allow create, update: if isSignedIn() && isValidSettings(incoming()) && (isSuperadmin() || isDistrictRole());
+      allow delete: if false;
+    }
+
+    // 6. User Accounts — strictly zero self-role escalation
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isSuperadmin());
+      allow list: if isSuperadmin();
+      allow create: if isValidId(uid) && isSignedIn() && isValidUserAccount(incoming()) && (
+        isSuperadmin() ||
+        (
+          request.auth.uid == uid
+          && incoming().uid == uid
+          && incoming().role == 'superadmin'
+          && incoming().status == 'active'
+          && !exists(/databases/$(database)/documents/system/bootstrap)
+        )
+      );
+      allow update: if isValidId(uid) && isSignedIn() && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid
+        && (
+          isSuperadmin() ||
+          (
+            request.auth.uid == uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastLogin', 'updatedAt', 'phone'])
+          )
+        );
+      allow delete: if isValidId(uid) && isSuperadmin() && uid != request.auth.uid;
+    }
+
+    // 7. Districts & Local Assemblies
+    match /districts/{districtId} {
+      allow get: if isValidId(districtId) && canReadDistrict(districtId);
+      allow list: if isSuperadmin() || (isActiveUser() && resource.data.id == myProfile().districtId);
+      allow create, update: if isValidId(districtId) && isSignedIn() && isValidDistrict(incoming()) && isSuperadmin();
+      allow delete: if isValidId(districtId) && isSuperadmin();
+    }
+
+    match /local_assemblies/{assemblyId} {
+      allow get: if isValidId(assemblyId) && canReadAssembly(existing().districtId, assemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.id == myProfile().assemblyId);
+      allow create: if isValidId(assemblyId) && isSignedIn() && isValidAssembly(incoming()) && (isSuperadmin() || (isDistrictRole() && incoming().districtId == myProfile().districtId));
+      allow update: if isValidId(assemblyId) && isSignedIn() && isValidAssembly(incoming()) && incoming().districtId == existing().districtId && (isSuperadmin() || (isDistrictRole() && existing().districtId == myProfile().districtId));
+      allow delete: if isValidId(assemblyId) && isSuperadmin();
+    }
+
+    // 8. Officers
+    match /church_officers/{officerId} {
+      allow get: if isValidId(officerId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create: if isValidId(officerId) && isSignedIn() && isValidOfficer(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow update: if isValidId(officerId) && isSignedIn() && isValidOfficer(incoming()) && incoming().districtId == existing().districtId && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+      allow delete: if isValidId(officerId) && (isSuperadmin() || (isDistrictRole() && existing().districtId == myProfile().districtId));
+    }
+
+    // 9. Households & Household Links
+    match /households/{householdId} {
+      allow get: if isValidId(householdId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create: if isValidId(householdId) && isSignedIn() && isValidHousehold(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow update: if isValidId(householdId) && isSignedIn() && isValidHousehold(incoming()) && incoming().districtId == existing().districtId && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+      allow delete: if isValidId(householdId) && isSuperadmin();
+    }
+
+    match /household_links/{linkId} {
+      allow get: if isValidId(linkId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create: if isValidId(linkId) && isSignedIn() && isValidHouseholdLink(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow update: if isValidId(linkId) && isSignedIn() && isValidHouseholdLink(incoming()) && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+      allow delete: if isValidId(linkId) && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+    }
+
+    // 10. Members & Isolated Confidential Pastoral Subcollection
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create: if isValidId(memberId) && isSignedIn() && isValidMember(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow update: if isValidId(memberId) && isSignedIn() && isValidMember(incoming()) && incoming().districtId == existing().districtId && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+      allow delete: if isValidId(memberId) && (isSuperadmin() || (isDistrictPastor() && existing().districtId == myProfile().districtId));
+
+      match /pastoral_private/{noteId} {
+        allow get: if isValidId(noteId) && (isSuperadmin() || (isDistrictPastor() && existing().districtId == myProfile().districtId));
+        allow list: if isSuperadmin() || (isDistrictPastor() && resource.data.districtId == myProfile().districtId);
+        allow create: if isValidId(noteId) && isSignedIn() && isValidPastoralNote(incoming()) && (isSuperadmin() || (isDistrictPastor() && incoming().districtId == myProfile().districtId));
+        allow update: if isValidId(noteId) && isSignedIn() && isValidPastoralNote(incoming()) && incoming().memberId == existing().memberId && (isSuperadmin() || (isDistrictPastor() && existing().districtId == myProfile().districtId));
+        allow delete: if isValidId(noteId) && isSuperadmin();
+      }
+    }
+
+    // 11. Bidirectional Family Relationships
+    match /member_relationships/{relationshipId} {
+      allow get: if isValidId(relationshipId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create: if isValidId(relationshipId) && isSignedIn() && isValidRelationship(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow update: if isValidId(relationshipId) && isSignedIn() && isValidRelationship(incoming()) && incoming().personId == existing().personId && incoming().relatedMemberId == existing().relatedMemberId && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+      allow delete: if isValidId(relationshipId) && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+    }
+
+    // 12. Ministries
+    match /ministries/{ministryId} {
+      allow get: if isValidId(ministryId) && canReadDistrict(existing().districtId);
+      allow list: if isSuperadmin() || (isActiveUser() && resource.data.districtId == myProfile().districtId);
+      allow create, update: if isValidId(ministryId) && isSignedIn() && isValidMinistry(incoming()) && (isSuperadmin() || (isDistrictRole() && incoming().districtId == myProfile().districtId));
+      allow delete: if isValidId(ministryId) && isSuperadmin();
+    }
+
+    match /ministry_members/{assignmentId} {
+      allow get: if isValidId(assignmentId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create, update: if isValidId(assignmentId) && isSignedIn() && isValidMinistryMember(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow delete: if isValidId(assignmentId) && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+    }
+
+    // 13. Attendance Sessions & Roll-Call Entries
+    match /attendance_records/{recordId} {
+      allow get: if isValidId(recordId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create: if isValidId(recordId) && isSignedIn() && isValidAttendance(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow update: if isValidId(recordId) && isSignedIn() && isValidAttendance(incoming()) && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+      allow delete: if isValidId(recordId) && (isSuperadmin() || (isDistrictRole() && existing().districtId == myProfile().districtId));
+
+      match /entries/{entryId} {
+        allow get: if isValidId(entryId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+        allow list: if isSuperadmin()
+          || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+          || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+        allow create, update: if isValidId(entryId) && isSignedIn() && isValidAttendanceEntry(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+        allow delete: if isValidId(entryId) && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+      }
+    }
+
+    match /attendance_entries/{entryId} {
+      allow get: if isValidId(entryId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create, update: if isValidId(entryId) && isSignedIn() && isValidAttendanceEntry(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow delete: if isValidId(entryId) && canWriteAssembly(existing().districtId, existing().localAssemblyId);
+    }
+
+    // 14. Visitation & Follow-Up
+    match /visitation_plans/{planId} {
+      allow get: if isValidId(planId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create, update: if isValidId(planId) && isSignedIn() && isValidVisitation(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow delete: if isValidId(planId) && (isSuperadmin() || (isDistrictRole() && existing().districtId == myProfile().districtId));
+    }
+
+    match /visitation_records/{recordId} {
+      allow get: if isValidId(recordId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create, update: if isValidId(recordId) && isSignedIn() && isValidVisitation(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow delete: if isValidId(recordId) && isSuperadmin();
+    }
+
+    match /follow_up_tasks/{taskId} {
+      allow get: if isValidId(taskId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create, update: if isValidId(taskId) && isSignedIn() && isValidVisitation(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow delete: if isValidId(taskId) && (isSuperadmin() || (isDistrictRole() && existing().districtId == myProfile().districtId));
+    }
+
+    // 15. Finance, Tithe & Welfare (terminal state locking)
+    match /finance_categories/{categoryId} {
+      allow get: if isValidId(categoryId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.districtId == myProfile().districtId;
+      allow create, update: if isValidId(categoryId) && isSignedIn() && (isSuperadmin() || isDistrictRole());
+      allow delete: if isValidId(categoryId) && isSuperadmin();
+    }
+
+    match /financial_transactions/{txId} {
+      allow get: if isValidId(txId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create: if isValidId(txId) && isSignedIn() && isValidFinancial(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow update: if isValidId(txId) && isSignedIn() && isValidFinancial(incoming()) && (isSuperadmin() || (existing().verificationStatus != 'Locked' && canWriteAssembly(existing().districtId, existing().localAssemblyId)));
+      allow delete: if isValidId(txId) && isSuperadmin();
+    }
+
+    match /tithe_records/{titheId} {
+      allow get: if isValidId(titheId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create: if isValidId(titheId) && isSignedIn() && isValidFinancial(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow update: if isValidId(titheId) && isSignedIn() && isValidFinancial(incoming()) && (isSuperadmin() || (existing().verificationStatus != 'Locked' && canWriteAssembly(existing().districtId, existing().localAssemblyId)));
+      allow delete: if isValidId(titheId) && isSuperadmin();
+    }
+
+    match /welfare_events/{eventId} {
+      allow get: if isValidId(eventId) && canReadDistrict(existing().districtId);
+      allow list: if isSuperadmin() || (isDistrictRole() && resource.data.districtId == myProfile().districtId);
+      allow create: if isValidId(eventId) && isSignedIn() && isValidWelfareEvent(incoming()) && (isSuperadmin() || (isDistrictRole() && incoming().districtId == myProfile().districtId));
+      allow update: if isValidId(eventId) && isSignedIn() && isValidWelfareEvent(incoming()) && (isSuperadmin() || (existing().status != 'Locked' && isDistrictRole() && existing().districtId == myProfile().districtId));
+      allow delete: if isValidId(eventId) && isSuperadmin();
+    }
+
+    // 16. Reports, Returns, Minutes, Documents & Templates
+    match /report_returns/{returnId} {
+      allow get: if isValidId(returnId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create: if isValidId(returnId) && isSignedIn() && isValidReturn(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow update: if isValidId(returnId) && isSignedIn() && isValidReturn(incoming()) && (isSuperadmin() || (existing().status != 'Approved' && canWriteAssembly(existing().districtId, existing().localAssemblyId)));
+      allow delete: if isValidId(returnId) && isSuperadmin();
+    }
+
+    match /minutes_records/{minutesId} {
+      allow get: if isValidId(minutesId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create, update: if isValidId(minutesId) && isSignedIn() && isValidDocMeta(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow delete: if isValidId(minutesId) && isSuperadmin();
+    }
+
+    match /documents/{docId} {
+      allow get: if isValidId(docId) && canReadAssembly(existing().districtId, existing().localAssemblyId);
+      allow list: if isSuperadmin()
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId)
+        || (isLocalRole() && resource.data.districtId == myProfile().districtId && resource.data.localAssemblyId == myProfile().assemblyId);
+      allow create, update: if isValidId(docId) && isSignedIn() && isValidDocMeta(incoming()) && canWriteAssembly(incoming().districtId, incoming().localAssemblyId);
+      allow delete: if isValidId(docId) && (isSuperadmin() || (isDistrictRole() && existing().districtId == myProfile().districtId));
+    }
+
+    match /report_templates/{templateId} {
+      allow get: if isValidId(templateId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.districtId == myProfile().districtId;
+      allow create, update: if isValidId(templateId) && isSignedIn() && isValidDocMeta(incoming()) && (isSuperadmin() || isDistrictRole());
+      allow delete: if isValidId(templateId) && isSuperadmin();
+    }
+
+    // 17. Configurable Membership Form & Drafts
+    match /membership_form_configs/{configId} {
+      allow get: if isValidId(configId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.status == 'published';
+      allow create, update: if isValidId(configId) && isSignedIn() && isValidFormConfig(incoming())
+        && (isSuperadmin() || hasExtraPermission('membership_form.configure'));
+      allow delete: if isValidId(configId) && isSuperadmin();
+    }
+
+    match /membership_drafts/{draftId} {
+      allow get: if isValidId(draftId) && isActiveUser() && (isSuperadmin() || existing().recordedByUserId == request.auth.uid || (isDistrictRole() && existing().districtId == myProfile().districtId));
+      allow list: if isSuperadmin()
+        || (isActiveUser() && resource.data.recordedByUserId == request.auth.uid)
+        || (isDistrictRole() && resource.data.districtId == myProfile().districtId);
+      allow create, update: if isValidId(draftId) && isSignedIn() && isValidDraft(incoming()) && canWriteAssembly(incoming().districtId, incoming().assemblyId);
+      allow delete: if isValidId(draftId) && (isSuperadmin() || existing().recordedByUserId == request.auth.uid);
+    }
+
+    // 18. Append-Only Audit Logs
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && (isSuperadmin() || isDistrictRole());
+      allow list: if isSuperadmin() || (isDistrictRole() && resource.data.module != '');
+      allow create: if isValidId(logId) && isActiveUser() && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+  }
+}

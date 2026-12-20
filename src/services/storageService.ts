@@ -14,7 +14,6 @@ import {
   Member,
   MemberChangeEntry,
   MemberRelationship,
-  MemberRelationshipType,
   MembershipDraft,
   MembershipFormConfig,
   Ministry,
@@ -44,7 +43,8 @@ import {
 } from '../data/seedData';
 import { computeMemberChanges, createDefaultMembershipFormConfig } from '../data/defaultMembershipForm';
 import { detectRelationshipConflict } from '../lib/relationshipUtils';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isFirebaseConfigured, testConnection } from '../lib/firebase';
+import { canSyncFirestore, fetchFirestoreSnapshot, firestoreApi, FirestoreSyncScope } from './firestoreService';
 import { indexedDbService } from './indexedDbService';
 
 const KEYS = {
@@ -75,176 +75,6 @@ const KEYS = {
   MEMBERSHIP_FORM_DRAFT: 'chms_v2_membership_form_draft',
   MEMBERSHIP_DRAFTS: 'chms_v2_membership_drafts',
 };
-
-function mapMemberRowToModel(r: Record<string, unknown>): Member {
-  const membershipStatus = (r.membership_status as Member['membershipStatus']) || 'Full Member';
-  const rawType = r.member_type ? String(r.member_type) : undefined;
-  const memberType: Member['memberType'] =
-    rawType === 'New Convert' || rawType === 'Member'
-      ? rawType
-      : membershipStatus === 'New Convert'
-      ? 'New Convert'
-      : 'Member';
-  return {
-    id: String(r.id),
-    memberCode: r.member_code ? String(r.member_code) : undefined,
-    fullName: String(r.full_name || ''),
-    firstName: r.first_name ? String(r.first_name) : undefined,
-    middleName: r.middle_name ? String(r.middle_name) : undefined,
-    lastName: r.last_name ? String(r.last_name) : undefined,
-    gender: (r.gender as Member['gender']) || 'Unknown',
-    dateOfBirth: r.date_of_birth ? String(r.date_of_birth) : undefined,
-    placeOfBirth: r.place_of_birth ? String(r.place_of_birth) : undefined,
-    hometown: r.hometown ? String(r.hometown) : undefined,
-    approximateAge: r.approximate_age != null ? Number(r.approximate_age) : undefined,
-    nationality: r.nationality ? String(r.nationality) : undefined,
-    phone: String(r.phone || ''),
-    alternatePhone: r.alternate_phone ? String(r.alternate_phone) : undefined,
-    email: r.email ? String(r.email) : undefined,
-    householdId: r.household_id ? String(r.household_id) : undefined,
-    relationshipToHead: r.relationship_to_head as Member['relationshipToHead'],
-    localAssemblyId: String(r.local_assembly_id || ''),
-    localAssemblyName: String(r.local_assembly_name || ''),
-    districtId: String(r.district_id || 'dist-buoho'),
-    memberType,
-    membershipStatus,
-    ageClass: (r.age_class as Member['ageClass']) || 'Adult',
-    dateJoined: String(r.date_joined || ''),
-    dateConverted: r.date_converted ? String(r.date_converted) : undefined,
-    dateBaptized: r.date_baptized ? String(r.date_baptized) : undefined,
-    previousChurch: r.previous_church ? String(r.previous_church) : undefined,
-    address: String(r.address || ''),
-    addressLine1: r.address_line_1 ? String(r.address_line_1) : undefined,
-    streetName: r.street_name ? String(r.street_name) : undefined,
-    cityTown: r.city_town ? String(r.city_town) : undefined,
-    community: r.community ? String(r.community) : undefined,
-    digitalAddress: r.digital_address ? String(r.digital_address) : undefined,
-    gpsAddress: r.gps_address ? String(r.gps_address) : undefined,
-    gps:
-      r.gps_lat != null && r.gps_lng != null
-        ? {
-            latitude: Number(r.gps_lat),
-            longitude: Number(r.gps_lng),
-            accuracy: r.gps_accuracy != null ? Number(r.gps_accuracy) : undefined,
-            capturedAt: String(r.gps_captured_at || r.updated_at || new Date().toISOString()),
-          }
-        : undefined,
-    educationLevel: r.education_level ? String(r.education_level) : undefined,
-    educationOther: r.education_other ? String(r.education_other) : undefined,
-    occupation: r.occupation ? String(r.occupation) : undefined,
-    employmentStatus: r.employment_status ? String(r.employment_status) : undefined,
-    skills: Array.isArray(r.skills) ? r.skills.map(String) : undefined,
-    maritalStatus: r.marital_status ? String(r.marital_status) : undefined,
-    emergencyContactName: r.emergency_contact_name ? String(r.emergency_contact_name) : undefined,
-    emergencyContactPhone: r.emergency_contact_phone ? String(r.emergency_contact_phone) : undefined,
-    nextOfKinName: r.next_of_kin_name ? String(r.next_of_kin_name) : undefined,
-    nextOfKinPhone: r.next_of_kin_phone ? String(r.next_of_kin_phone) : undefined,
-    waterBaptized: Boolean(r.water_baptized),
-    waterBaptismPlace: r.water_baptism_place ? String(r.water_baptism_place) : undefined,
-    waterBaptismDistrictOrChurch: r.water_baptism_district_or_church ? String(r.water_baptism_district_or_church) : undefined,
-    waterBaptismMinister: r.water_baptism_minister ? String(r.water_baptism_minister) : undefined,
-    holyGhostBaptized: Boolean(r.holy_ghost_baptized),
-    holySpiritBaptismDate: r.holy_spirit_baptism_date ? String(r.holy_spirit_baptism_date) : undefined,
-    dedicated: r.dedicated != null ? Boolean(r.dedicated) : undefined,
-    dedicationDate: r.dedication_date ? String(r.dedication_date) : undefined,
-    dedicationMinister: r.dedication_minister ? String(r.dedication_minister) : undefined,
-    dedicationChurch: r.dedication_church ? String(r.dedication_church) : undefined,
-    communicant: Boolean(r.communicant),
-    photoUrl: r.photo_url ? String(r.photo_url) : undefined,
-    pastoralNotes: r.pastoral_notes ? String(r.pastoral_notes) : undefined,
-    lastVisited: r.last_visited ? String(r.last_visited) : undefined,
-    followUpNeeded: Boolean(r.follow_up_needed),
-    customFields: r.custom_fields && typeof r.custom_fields === 'object' ? (r.custom_fields as Record<string, unknown>) : undefined,
-    changeHistory: Array.isArray(r.change_history) ? (r.change_history as MemberChangeEntry[]) : undefined,
-    formConfigVersion: r.form_config_version != null ? Number(r.form_config_version) : undefined,
-    isDraft: Boolean(r.is_draft),
-    verificationStatus: (r.verification_status as Member['verificationStatus']) || 'Unverified',
-    verificationIssues: Array.isArray(r.verification_issues) ? r.verification_issues.map(String) : undefined,
-    syncStatus: 'synced',
-    dataOrigin: (r.data_origin as Member['dataOrigin']) || 'manual',
-    recordedBy: r.recorded_by ? String(r.recorded_by) : undefined,
-    createdAt: String(r.created_at || new Date().toISOString()),
-    updatedAt: String(r.updated_at || new Date().toISOString()),
-  };
-}
-
-function mapMemberModelToRow(m: Member): Record<string, unknown> {
-  return {
-    id: m.id,
-    member_code: m.memberCode || null,
-    full_name: m.fullName,
-    first_name: m.firstName || null,
-    middle_name: m.middleName || null,
-    last_name: m.lastName || null,
-    gender: m.gender || 'Unknown',
-    date_of_birth: m.dateOfBirth || null,
-    place_of_birth: m.placeOfBirth || null,
-    hometown: m.hometown || null,
-    approximate_age: m.approximateAge ?? null,
-    nationality: m.nationality || null,
-    phone: m.phone || '',
-    alternate_phone: m.alternatePhone || null,
-    email: m.email || null,
-    household_id: m.householdId || null,
-    relationship_to_head: m.relationshipToHead || null,
-    local_assembly_id: m.localAssemblyId,
-    local_assembly_name: m.localAssemblyName,
-    district_id: m.districtId,
-    member_type: m.memberType || (m.membershipStatus === 'New Convert' ? 'New Convert' : 'Member'),
-    membership_status: m.membershipStatus,
-    age_class: m.ageClass,
-    date_joined: m.dateJoined || null,
-    date_converted: m.dateConverted || null,
-    date_baptized: m.dateBaptized || null,
-    previous_church: m.previousChurch || null,
-    address: m.address || '',
-    address_line_1: m.addressLine1 || null,
-    street_name: m.streetName || null,
-    city_town: m.cityTown || null,
-    community: m.community || null,
-    digital_address: m.digitalAddress || null,
-    gps_address: m.gpsAddress || null,
-    gps_lat: m.gps?.latitude ?? null,
-    gps_lng: m.gps?.longitude ?? null,
-    gps_accuracy: m.gps?.accuracy ?? null,
-    gps_captured_at: m.gps?.capturedAt || null,
-    education_level: m.educationLevel || null,
-    education_other: m.educationOther || null,
-    occupation: m.occupation || null,
-    employment_status: m.employmentStatus || null,
-    skills: m.skills || [],
-    marital_status: m.maritalStatus || null,
-    emergency_contact_name: m.emergencyContactName || null,
-    emergency_contact_phone: m.emergencyContactPhone || null,
-    next_of_kin_name: m.nextOfKinName || null,
-    next_of_kin_phone: m.nextOfKinPhone || null,
-    water_baptized: Boolean(m.waterBaptized),
-    water_baptism_place: m.waterBaptismPlace || null,
-    water_baptism_district_or_church: m.waterBaptismDistrictOrChurch || null,
-    water_baptism_minister: m.waterBaptismMinister || null,
-    holy_ghost_baptized: Boolean(m.holyGhostBaptized),
-    holy_spirit_baptism_date: m.holySpiritBaptismDate || null,
-    dedicated: m.dedicated ?? null,
-    dedication_date: m.dedicationDate || null,
-    dedication_minister: m.dedicationMinister || null,
-    dedication_church: m.dedicationChurch || null,
-    communicant: Boolean(m.communicant),
-    photo_url: m.photoUrl || null,
-    pastoral_notes: m.pastoralNotes || null,
-    last_visited: m.lastVisited || null,
-    follow_up_needed: Boolean(m.followUpNeeded),
-    custom_fields: m.customFields || {},
-    change_history: m.changeHistory || [],
-    form_config_version: m.formConfigVersion ?? null,
-    is_draft: Boolean(m.isDraft),
-    verification_status: m.verificationStatus,
-    verification_issues: m.verificationIssues || [],
-    data_origin: m.dataOrigin,
-    recorded_by: m.recordedBy || null,
-    created_at: m.createdAt,
-    updated_at: m.updatedAt,
-  };
-}
 
 const emitUpdate = () => {
   window.dispatchEvent(new CustomEvent('chms-data-updated'));
@@ -337,9 +167,7 @@ class StorageService {
     this.seedIfMissing(KEYS.MEMBERSHIP_FORM_CONFIG, createDefaultMembershipFormConfig());
     this.seedIfMissing(KEYS.MEMBERSHIP_DRAFTS, [] as MembershipDraft[]);
 
-    if (isSupabaseConfigured()) {
-      void this.syncFromSupabase();
-    }
+    // Firestore sync runs after authentication via AuthContext -> syncFromFirestore(scope)
   }
 
   private async enqueueRemote(
@@ -348,7 +176,7 @@ class StorageService {
     operation: 'upsert' | 'delete',
     payload: unknown
   ) {
-    if (!isSupabaseConfigured()) return;
+    if (!isFirebaseConfigured()) return;
     const item: SyncQueueItem = {
       id: makeId('sync'),
       idempotencyKey: `${entityType}:${entityId}:${operation}:${Date.now()}`,
@@ -364,320 +192,58 @@ class StorageService {
     await indexedDbService.enqueueSync(item);
   }
 
-  public async testSupabaseConnection(): Promise<{ ok: boolean; message: string }> {
-    if (!isSupabaseConfigured() || !supabase) {
-      return { ok: false, message: 'Supabase URL or anon key is not configured in environment variables.' };
-    }
-    try {
-      const { error } = await supabase.from('local_assemblies').select('id').limit(1);
-      if (error) return { ok: false, message: error.message };
-      return { ok: true, message: 'Connected to Supabase successfully.' };
-    } catch (err) {
-      return { ok: false, message: err instanceof Error ? err.message : 'Connection failed.' };
-    }
+  private syncWrite(task: Promise<unknown>, entityType: SyncQueueItem['entityType'], entityId: string, op: 'upsert' | 'delete', payload: unknown) {
+    if (!canSyncFirestore()) return;
+    void task.catch((err) => {
+      this.lastSyncError = err instanceof Error ? err.message : String(err);
+      void this.enqueueRemote(entityType, entityId, op, payload);
+    });
   }
 
-  public async syncFromSupabase(): Promise<{ ok: boolean; message: string }> {
-    if (!isSupabaseConfigured() || !supabase) {
-      return { ok: false, message: 'Supabase not configured — operating in local offline mode.' };
+  public async testFirebaseConnection(): Promise<{ ok: boolean; message: string }> {
+    return testConnection();
+  }
+
+  public async syncFromFirestore(scope: FirestoreSyncScope): Promise<{ ok: boolean; message: string }> {
+    if (!canSyncFirestore()) {
+      return { ok: false, message: 'Firebase not authenticated — operating in local offline mode.' };
     }
     try {
-      const [
-        assembliesRes,
-        officersRes,
-        householdsRes,
-        membersRes,
-        attendanceRes,
-        welfareRes,
-        returnsRes,
-      ] = await Promise.all([
-        supabase.from('local_assemblies').select('*'),
-        supabase.from('church_officers').select('*'),
-        supabase.from('households').select('*'),
-        supabase.from('members').select('*'),
-        supabase.from('attendance_records').select('*'),
-        supabase.from('welfare_events').select('*, welfare_contributions(*)'),
-        supabase.from('report_returns').select('*'),
-      ]);
-
-      const errors = [
-        assembliesRes.error,
-        officersRes.error,
-        householdsRes.error,
-        membersRes.error,
-        attendanceRes.error,
-        welfareRes.error,
-        returnsRes.error,
-      ].filter(Boolean);
-
-      if (errors.length > 0) {
-        this.lastSyncError = errors[0]!.message;
-        return { ok: false, message: `Sync warning: ${this.lastSyncError}` };
+      const snap = await fetchFirestoreSnapshot(scope);
+      if (snap.settings) this.setItem(KEYS.SETTINGS, snap.settings);
+      if (snap.assemblies.length > 0) this.setItem(KEYS.ASSEMBLIES, snap.assemblies);
+      if (snap.officers.length > 0) this.setItem(KEYS.OFFICERS, snap.officers);
+      if (snap.households.length > 0) this.setItem(KEYS.HOUSEHOLDS, snap.households);
+      if (snap.householdLinks.length > 0) this.setItem(KEYS.HOUSEHOLD_LINKS, snap.householdLinks);
+      if (snap.members.length > 0) this.setItem(KEYS.MEMBERS, snap.members);
+      if (snap.memberRelationships.length > 0) this.setItem(KEYS.MEMBER_RELATIONSHIPS, snap.memberRelationships);
+      if (snap.ministries.length > 0) this.setItem(KEYS.MINISTRIES, snap.ministries);
+      if (snap.ministryMembers.length > 0) this.setItem(KEYS.MINISTRY_MEMBERS, snap.ministryMembers);
+      if (snap.attendance.length > 0) this.setItem(KEYS.ATTENDANCE, snap.attendance);
+      if (snap.attendanceEntries.length > 0) this.setItem(KEYS.ATTENDANCE_ENTRIES, snap.attendanceEntries);
+      if (snap.visitationPlans.length > 0) this.setItem(KEYS.VISITATION_PLANS, snap.visitationPlans);
+      if (snap.visitationRecords.length > 0) this.setItem(KEYS.VISITATION_RECORDS, snap.visitationRecords);
+      if (snap.followUpTasks.length > 0) this.setItem(KEYS.FOLLOW_UPS, snap.followUpTasks);
+      if (snap.financeCategories.length > 0) this.setItem(KEYS.FINANCE_CATS, snap.financeCategories);
+      if (snap.transactions.length > 0) this.setItem(KEYS.TRANSACTIONS, snap.transactions);
+      if (snap.titheRecords.length > 0) this.setItem(KEYS.TITHE, snap.titheRecords);
+      if (snap.welfareEvents.length > 0) this.setItem(KEYS.WELFARE, snap.welfareEvents);
+      if (snap.returns.length > 0) this.setItem(KEYS.RETURNS, snap.returns);
+      if (snap.minutes.length > 0) this.setItem(KEYS.MINUTES, snap.minutes);
+      if (snap.documents.length > 0) this.setItem(KEYS.DOCUMENTS, snap.documents);
+      if (snap.templates.length > 0) this.setItem(KEYS.TEMPLATES, snap.templates);
+      if (snap.formConfig && snap.formConfig.sections.length > 0) {
+        this.setItem(KEYS.MEMBERSHIP_FORM_CONFIG, snap.formConfig);
       }
-
-      if (assembliesRes.data && assembliesRes.data.length > 0) {
-        const mapped: LocalAssembly[] = assembliesRes.data.map((r: Record<string, unknown>) => ({
-          id: String(r.id),
-          name: String(r.name),
-          code: String(r.code || ''),
-          districtId: String(r.district_id || 'dist-buoho'),
-          districtName: String(r.district_name || 'Buoho District'),
-          location: String(r.location || ''),
-          community: r.community ? String(r.community) : undefined,
-          presidingElderName: String(r.presiding_elder_name || ''),
-          secretaryName: String(r.secretary_name || ''),
-          phone: String(r.phone || ''),
-          establishedYear: r.established_year ? Number(r.established_year) : undefined,
-          status: (r.status as LocalAssembly['status']) || 'Active',
-          verificationStatus: (r.verification_status as LocalAssembly['verificationStatus']) || 'Unverified',
-        }));
-        this.setItem(KEYS.ASSEMBLIES, mapped);
-      }
-
-      if (officersRes.data && officersRes.data.length > 0) {
-        const mapped: ChurchOfficer[] = officersRes.data.map((r: Record<string, unknown>) => ({
-          id: String(r.id),
-          fullName: String(r.full_name),
-          gender: (r.gender as 'Male' | 'Female') || 'Male',
-          phone: String(r.phone || ''),
-          email: r.email ? String(r.email) : undefined,
-          officerRole: (r.officer_role as ChurchOfficer['officerRole']) || 'Elder',
-          districtId: String(r.district_id || 'dist-buoho'),
-          districtName: String(r.district_name || 'Buoho District'),
-          localAssemblyId: String(r.local_assembly_id || ''),
-          localAssemblyName: String(r.local_assembly_name || ''),
-          status: (r.status as ChurchOfficer['status']) || 'Active',
-          dateOrdained: r.date_ordained ? String(r.date_ordained) : undefined,
-          photoUrl: r.photo_url ? String(r.photo_url) : undefined,
-          notes: r.notes ? String(r.notes) : undefined,
-          verificationStatus: (r.verification_status as ChurchOfficer['verificationStatus']) || 'Imported',
-          verificationIssues: Array.isArray(r.verification_issues) ? (r.verification_issues as string[]) : undefined,
-          dataOrigin: (r.data_origin as ChurchOfficer['dataOrigin']) || 'imported',
-        }));
-        this.setItem(KEYS.OFFICERS, mapped);
-      }
-
-      if (householdsRes.data && householdsRes.data.length > 0) {
-        const mapped: Household[] = householdsRes.data.map((r: Record<string, unknown>) => ({
-          id: String(r.id),
-          householdCode: String(r.household_code || r.id),
-          name: String(r.name),
-          districtId: String(r.district_id || 'dist-buoho'),
-          localAssemblyId: String(r.local_assembly_id || ''),
-          localAssemblyName: String(r.local_assembly_name || ''),
-          community: String(r.community || ''),
-          residentialAddress: String(r.residential_address || ''),
-          digitalAddress: r.digital_address ? String(r.digital_address) : undefined,
-          landmark: r.landmark ? String(r.landmark) : undefined,
-          directions: r.directions ? String(r.directions) : undefined,
-          gps:
-            r.gps_lat != null && r.gps_lng != null
-              ? {
-                  latitude: Number(r.gps_lat),
-                  longitude: Number(r.gps_lng),
-                  accuracy: r.gps_accuracy != null ? Number(r.gps_accuracy) : undefined,
-                  capturedAt: String(r.gps_captured_at || r.updated_at || new Date().toISOString()),
-                }
-              : undefined,
-          headMemberId: r.head_member_id ? String(r.head_member_id) : undefined,
-          headName: r.head_name ? String(r.head_name) : undefined,
-          primaryPhone: r.primary_phone ? String(r.primary_phone) : undefined,
-          notes: r.notes ? String(r.notes) : undefined,
-          verificationStatus: (r.verification_status as Household['verificationStatus']) || 'Unverified',
-          syncStatus: 'synced',
-          dataOrigin: (r.data_origin as Household['dataOrigin']) || 'field_collection',
-          recordedByUserId: String(r.recorded_by_user_id || ''),
-          recordedByName: String(r.recorded_by_name || ''),
-          createdAt: String(r.created_at || new Date().toISOString()),
-          updatedAt: String(r.updated_at || new Date().toISOString()),
-        }));
-        this.setItem(KEYS.HOUSEHOLDS, mapped);
-      }
-
-      if (membersRes.data && membersRes.data.length > 0) {
-        const mapped: Member[] = membersRes.data.map((r: Record<string, unknown>) => mapMemberRowToModel(r));
-        this.setItem(KEYS.MEMBERS, mapped);
-      }
-
-      // Optionally sync configurable membership form & drafts (safe if migration 002 not yet applied)
-      try {
-        const { data: cfgRows, error: cfgErr } = await supabase
-          .from('membership_form_configs')
-          .select('*')
-          .eq('status', 'published')
-          .order('version', { ascending: false })
-          .limit(1);
-        if (!cfgErr && cfgRows && cfgRows.length > 0) {
-          const row = cfgRows[0] as Record<string, unknown>;
-          const remoteCfg: MembershipFormConfig = {
-            id: String(row.id),
-            organizationTitle: String(row.organization_title || 'THE CHURCH OF PENTECOST'),
-            formTitle: String(row.form_title || 'CHURCH MEMBERSHIP REGISTRATION FORM'),
-            introText: String(row.intro_text || ''),
-            version: Number(row.version || 1),
-            status: (row.status as 'draft' | 'published') || 'published',
-            sections: Array.isArray(row.sections) ? (row.sections as MembershipFormConfig['sections']) : [],
-            publishedAt: row.published_at ? String(row.published_at) : undefined,
-            publishedBy: row.published_by ? String(row.published_by) : undefined,
-            updatedAt: String(row.updated_at || new Date().toISOString()),
-            updatedBy: row.updated_by ? String(row.updated_by) : undefined,
-          };
-          if (remoteCfg.sections.length > 0) {
-            this.setItem(KEYS.MEMBERSHIP_FORM_CONFIG, remoteCfg);
-          }
-        }
-      } catch {
-        // Ignore if table not yet migrated
-      }
-
-      try {
-        const { data: draftRows, error: draftErr } = await supabase
-          .from('membership_drafts')
-          .select('*')
-          .order('updated_at', { ascending: false });
-        if (!draftErr && draftRows) {
-          const mappedDrafts: MembershipDraft[] = draftRows.map((d: Record<string, unknown>) => ({
-            id: String(d.id),
-            memberId: d.member_id ? String(d.member_id) : undefined,
-            householdId: d.household_id ? String(d.household_id) : undefined,
-            assemblyId: String(d.assembly_id || ''),
-            assemblyName: String(d.assembly_name || ''),
-            displayName: String(d.display_name || 'Untitled Registration Draft'),
-            values: d.values && typeof d.values === 'object' ? (d.values as Record<string, unknown>) : {},
-            createdAt: String(d.created_at || new Date().toISOString()),
-            updatedAt: String(d.updated_at || new Date().toISOString()),
-            recordedByUserId: String(d.recorded_by_user_id || ''),
-            recordedByName: String(d.recorded_by_name || ''),
-          }));
-          if (mappedDrafts.length > 0) {
-            this.setItem(KEYS.MEMBERSHIP_DRAFTS, mappedDrafts);
-          }
-        }
-      } catch {
-        // Ignore if table not yet migrated
-      }
-
-      // Optionally sync relational member_relationships (safe if migration 003 not yet applied)
-      try {
-        const { data: relRows, error: relErr } = await supabase
-          .from('member_relationships')
-          .select('*');
-        if (!relErr && relRows) {
-          const mappedRels: MemberRelationship[] = relRows.map((r: Record<string, unknown>) => ({
-            id: String(r.id),
-            districtId: String(r.district_id || 'dist-buoho'),
-            localAssemblyId: String(r.local_assembly_id || ''),
-            personId: String(r.person_id),
-            relatedMemberId: String(r.related_member_id),
-            relationshipType: (r.relationship_type as MemberRelationshipType) || 'Relative',
-            isPrimary: Boolean(r.is_primary),
-            startDate: r.start_date ? String(r.start_date) : undefined,
-            endDate: r.end_date ? String(r.end_date) : undefined,
-            notes: r.notes ? String(r.notes) : undefined,
-            createdBy: r.created_by ? String(r.created_by) : undefined,
-            createdAt: String(r.created_at || new Date().toISOString()),
-            updatedAt: String(r.updated_at || new Date().toISOString()),
-          }));
-          if (mappedRels.length > 0) {
-            this.setItem(KEYS.MEMBER_RELATIONSHIPS, mappedRels);
-          }
-        }
-      } catch {
-        // Ignore if table not yet migrated
-      }
-
-      if (attendanceRes.data && attendanceRes.data.length > 0) {
-        const mapped: AttendanceRecord[] = attendanceRes.data.map((r: Record<string, unknown>) => ({
-          id: String(r.id),
-          serviceType: (r.service_type as AttendanceRecord['serviceType']) || 'Sunday Divine Service',
-          date: String(r.date),
-          localAssemblyId: String(r.local_assembly_id || ''),
-          localAssemblyName: String(r.local_assembly_name || ''),
-          districtId: String(r.district_id || 'dist-buoho'),
-          mode: (r.mode as 'individual' | 'aggregate') || 'aggregate',
-          adultMen: Number(r.adult_men || 0),
-          adultWomen: Number(r.adult_women || 0),
-          youth: Number(r.youth || 0),
-          children: Number(r.children || 0),
-          visitors: Number(r.visitors || 0),
-          total: Number(r.total || 0),
-          verified: Boolean(r.verified),
-          recordedBy: String(r.recorded_by || ''),
-          syncStatus: 'synced',
-        }));
-        this.setItem(KEYS.ATTENDANCE, mapped);
-      }
-
-      if (welfareRes.data && welfareRes.data.length > 0) {
-        const mapped: WelfareEvent[] = welfareRes.data.map((r: Record<string, unknown>) => {
-          const contribs = Array.isArray(r.welfare_contributions) ? r.welfare_contributions : [];
-          return {
-            id: String(r.id),
-            title: String(r.title),
-            eventType: (r.event_type as WelfareEvent['eventType']) || 'Other',
-            recipient: String(r.recipient || ''),
-            declaredTotal: r.declared_total != null ? Number(r.declared_total) : null,
-            calculatedTotal: Number(r.calculated_total || 0),
-            reconciled: Boolean(r.reconciled),
-            difference: Number(r.difference || 0),
-            paymentInfo: String(r.payment_info || ''),
-            rawWhatsAppText: String(r.raw_whatsapp_text || ''),
-            status: (r.status as WelfareEvent['status']) || 'Draft',
-            createdAt: String(r.created_at || new Date().toISOString()),
-            districtId: String(r.district_id || 'dist-buoho'),
-            contributions: contribs.map((c: Record<string, unknown>) => ({
-              id: String(c.id),
-              welfareEventId: String(c.welfare_event_id),
-              rawLine: String(c.raw_line || ''),
-              contributorName: String(c.contributor_name || ''),
-              matchedOfficerId: c.matched_officer_id ? String(c.matched_officer_id) : undefined,
-              matchedOfficerName: c.matched_officer_name ? String(c.matched_officer_name) : undefined,
-              matchedLocalAssembly: c.matched_local_assembly ? String(c.matched_local_assembly) : undefined,
-              matchStatus: (c.match_status as 'MATCHED' | 'JOINT' | 'UNMATCHED') || 'UNMATCHED',
-              amount: Number(c.amount || 0),
-              isJoint: Boolean(c.is_joint),
-              paymentStatus: (c.payment_status as 'Declared' | 'Received & Verified') || 'Declared',
-              notes: c.notes ? String(c.notes) : undefined,
-            })),
-          };
-        });
-        this.setItem(KEYS.WELFARE, mapped);
-      }
-
-      if (returnsRes.data && returnsRes.data.length > 0) {
-        const mapped: ReportReturn[] = returnsRes.data.map((r: Record<string, unknown>) => ({
-          id: String(r.id),
-          returnNumber: String(r.return_number || ''),
-          title: String(r.title || ''),
-          returnType: (r.return_type as ReportReturn['returnType']) || 'Monthly District Return',
-          period: String(r.period || ''),
-          jurisdictionLevel: (r.jurisdiction_level as 'district' | 'local') || 'local',
-          localAssemblyId: r.local_assembly_id ? String(r.local_assembly_id) : undefined,
-          localAssemblyName: r.local_assembly_name ? String(r.local_assembly_name) : undefined,
-          districtName: String(r.district_name || 'Buoho District'),
-          submittedBy: String(r.submitted_by || ''),
-          submittedRole: String(r.submitted_role || ''),
-          status: (r.status as ReportReturn['status']) || 'Draft',
-          createdAt: String(r.created_at || new Date().toISOString()),
-          dataSummary: (r.data_summary as ReportReturn['dataSummary']) || {
-            totalMembers: 0,
-            newConverts: 0,
-            transfersIn: 0,
-            transfersOut: 0,
-            officersCount: 0,
-            attendanceAverage: 0,
-            totalWelfareOrFinance: 0,
-          },
-        }));
-        this.setItem(KEYS.RETURNS, mapped);
-      }
+      if (snap.drafts.length > 0) this.setItem(KEYS.MEMBERSHIP_DRAFTS, snap.drafts);
+      if (snap.auditLogs.length > 0) this.setItem(KEYS.AUDIT, snap.auditLogs);
 
       this.lastSyncedAt = new Date().toISOString();
       this.lastSyncError = null;
       emitUpdate();
-      return { ok: true, message: 'Synced with Supabase.' };
+      return { ok: true, message: 'Synced with Firebase Firestore.' };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sync failed.';
+      const msg = err instanceof Error ? err.message : 'Firestore sync failed.';
       this.lastSyncError = msg;
       return { ok: false, message: msg };
     }
@@ -696,7 +262,7 @@ class StorageService {
     severity: AuditLog['severity'] = 'info'
   ): void {
     const logs = this.getAuditLogs();
-    logs.unshift({
+    const entry: AuditLog = {
       id: makeId('aud'),
       timestamp: new Date().toISOString(),
       userId: user?.id || 'system',
@@ -706,8 +272,12 @@ class StorageService {
       module,
       details,
       severity,
-    });
+    };
+    logs.unshift(entry);
     this.setItem(KEYS.AUDIT, logs.slice(0, 1000));
+    if (canSyncFirestore() && user?.id) {
+      void firestoreApi.saveAuditLog(entry).catch(() => undefined);
+    }
     emitUpdate();
   }
 
@@ -719,6 +289,9 @@ class StorageService {
   public saveSettings(settings: AppSettings, actor?: User | null): void {
     const updated = { ...settings, updatedAt: new Date().toISOString() };
     this.setItem(KEYS.SETTINGS, updated);
+    if (canSyncFirestore()) {
+      void firestoreApi.saveSettings(updated).catch(() => undefined);
+    }
     this.addAuditLog(actor, 'Settings Updated', 'Settings', `Updated system settings for ${settings.districtName}.`, 'info');
     emitUpdate();
   }
@@ -734,6 +307,9 @@ class StorageService {
     if (idx >= 0) list[idx] = assembly;
     else list.push(assembly);
     this.setItem(KEYS.ASSEMBLIES, list);
+    if (canSyncFirestore()) {
+      void firestoreApi.saveAssembly(assembly).catch(() => undefined);
+    }
     this.addAuditLog(actor, idx >= 0 ? 'Assembly Updated' : 'Assembly Created', 'Assemblies', `${assembly.name} (${assembly.code})`, 'info');
     emitUpdate();
   }
@@ -748,7 +324,7 @@ class StorageService {
     list.unshift(officer);
     this.setItem(KEYS.OFFICERS, list);
     this.recomputeAssemblyOfficerCounts();
-    void this.enqueueRemote('officer', officer.id, 'upsert', officer);
+    this.syncWrite(firestoreApi.saveOfficer(officer), 'officer', officer.id, 'upsert', officer);
     this.addAuditLog(actor, 'Officer Added', 'Officers', `Added ${officer.fullName} (${officer.officerRole}) at ${officer.localAssemblyName}.`, 'info');
     emitUpdate();
   }
@@ -760,7 +336,7 @@ class StorageService {
     list[idx] = { ...officer, updatedAt: new Date().toISOString() };
     this.setItem(KEYS.OFFICERS, list);
     this.recomputeAssemblyOfficerCounts();
-    void this.enqueueRemote('officer', officer.id, 'upsert', list[idx]);
+    this.syncWrite(firestoreApi.saveOfficer(list[idx]), 'officer', officer.id, 'upsert', list[idx]);
     this.addAuditLog(actor, 'Officer Updated', 'Officers', `Updated ${officer.fullName} (${officer.localAssemblyName}, status: ${officer.status}).`, 'info');
     emitUpdate();
   }
@@ -780,7 +356,7 @@ class StorageService {
     if (!target) return;
     this.setItem(KEYS.OFFICERS, list.filter((o) => o.id !== id));
     this.recomputeAssemblyOfficerCounts();
-    void this.enqueueRemote('officer', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteOfficer(id), 'officer', id, 'delete', { id });
     this.addAuditLog(actor, 'Officer Deleted', 'Officers', `Removed officer "${target.fullName}" (${target.localAssemblyName}).`, 'warning');
     emitUpdate();
   }
@@ -795,13 +371,13 @@ class StorageService {
     const idx = list.findIndex((h) => h.id === household.id);
     const synced: Household = {
       ...household,
-      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      syncStatus: canSyncFirestore() ? 'synced' : isFirebaseConfigured() ? 'pending_sync' : 'saved_local',
       updatedAt: new Date().toISOString(),
     };
     if (idx >= 0) list[idx] = synced;
     else list.unshift(synced);
     this.setItem(KEYS.HOUSEHOLDS, list);
-    void this.enqueueRemote('household', synced.id, 'upsert', synced);
+    this.syncWrite(firestoreApi.saveHousehold(synced), 'household', synced.id, 'upsert', synced);
     this.addAuditLog(
       actor,
       idx >= 0 ? 'Household Updated' : 'Household Registered',
@@ -823,7 +399,7 @@ class StorageService {
       m.householdId === id ? { ...m, householdId: undefined, relationshipToHead: undefined } : m
     );
     this.setItem(KEYS.MEMBERS, members);
-    void this.enqueueRemote('household', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteHousehold(id), 'household', id, 'delete', { id });
     this.addAuditLog(actor, 'Household Deleted', 'Households', `Removed household "${target.name}" (${target.householdCode}).`, 'warning');
     emitUpdate();
   }
@@ -851,13 +427,13 @@ class StorageService {
     const list = this.getMembers();
     const saved: Member = {
       ...member,
-      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      syncStatus: canSyncFirestore() ? 'synced' : isFirebaseConfigured() ? 'pending_sync' : 'saved_local',
       createdAt: member.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
     list.unshift(saved);
     this.setItem(KEYS.MEMBERS, list);
-    void this.enqueueRemote('member', saved.id, 'upsert', saved);
+    this.syncWrite(firestoreApi.saveMember(saved), 'member', saved.id, 'upsert', saved);
     this.addAuditLog(actor, 'Member Added', 'Members', `Added ${saved.fullName} (${saved.membershipStatus}) at ${saved.localAssemblyName}.`, 'info');
     emitUpdate();
   }
@@ -882,12 +458,12 @@ class StorageService {
     const saved: Member = {
       ...member,
       changeHistory: nextHistory.slice(0, 100),
-      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      syncStatus: canSyncFirestore() ? 'synced' : isFirebaseConfigured() ? 'pending_sync' : 'saved_local',
       updatedAt: new Date().toISOString(),
     };
     list[idx] = saved;
     this.setItem(KEYS.MEMBERS, list);
-    void this.enqueueRemote('member', saved.id, 'upsert', saved);
+    this.syncWrite(firestoreApi.saveMember(saved), 'member', saved.id, 'upsert', saved);
     this.addAuditLog(
       actor,
       'Member Updated',
@@ -899,14 +475,14 @@ class StorageService {
   }
 
   /**
-   * Saves a new or edited member and attempts direct Supabase confirmation when configured.
-   * Only reports mode='supabase' when the database confirms the write.
+   * Saves a new or edited member and attempts direct Firestore confirmation when authenticated.
+   * Only reports mode='firestore' when the database confirms the write.
    */
   public async saveMemberWithConfirmation(
     member: Member,
     isEdit: boolean,
     actor?: User | null
-  ): Promise<{ ok: boolean; mode: 'supabase' | 'local'; member: Member; error?: string }> {
+  ): Promise<{ ok: boolean; mode: 'firestore' | 'local'; member: Member; error?: string }> {
     const now = new Date().toISOString();
     const list = this.getMembers();
     const existingIdx = list.findIndex((m) => m.id === member.id);
@@ -937,27 +513,9 @@ class StorageService {
       updatedAt: now,
     };
 
-    if (isSupabaseConfigured() && supabase) {
+    if (canSyncFirestore()) {
       try {
-        const { error } = await supabase
-          .from('members')
-          .upsert(mapMemberModelToRow(baseMember), { onConflict: 'id' });
-        if (error) {
-          const localFallback: Member = { ...baseMember, syncStatus: 'pending_sync' };
-          if (existingIdx >= 0) list[existingIdx] = localFallback;
-          else list.unshift(localFallback);
-          this.setItem(KEYS.MEMBERS, list);
-          void this.enqueueRemote('member', localFallback.id, 'upsert', localFallback);
-          this.addAuditLog(
-            actor,
-            isEdit ? 'Member Updated (Pending Sync)' : 'Member Registered (Pending Sync)',
-            'Members',
-            `${localFallback.fullName} saved locally — Supabase returned: ${error.message}`,
-            'warning'
-          );
-          emitUpdate();
-          return { ok: false, mode: 'local', member: localFallback, error: error.message };
-        }
+        await firestoreApi.saveMember({ ...baseMember, syncStatus: 'synced' });
         const confirmed: Member = { ...baseMember, syncStatus: 'synced' };
         if (existingIdx >= 0) list[existingIdx] = confirmed;
         else list.unshift(confirmed);
@@ -966,18 +524,25 @@ class StorageService {
           actor,
           isEdit ? 'Member Updated' : 'Member Registered',
           'Members',
-          `${confirmed.fullName} (${confirmed.memberType || confirmed.membershipStatus}) saved and confirmed in Supabase${diffsCount > 0 ? ` — ${diffsCount} field(s) changed` : ''}.`,
+          `${confirmed.fullName} (${confirmed.memberType || confirmed.membershipStatus}) saved and confirmed in Firestore${diffsCount > 0 ? ` — ${diffsCount} field(s) changed` : ''}.`,
           'info'
         );
         emitUpdate();
-        return { ok: true, mode: 'supabase', member: confirmed };
+        return { ok: true, mode: 'firestore', member: confirmed };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to reach Supabase.';
+        const msg = err instanceof Error ? err.message : 'Unable to reach Firestore.';
         const localFallback: Member = { ...baseMember, syncStatus: 'pending_sync' };
         if (existingIdx >= 0) list[existingIdx] = localFallback;
         else list.unshift(localFallback);
         this.setItem(KEYS.MEMBERS, list);
         void this.enqueueRemote('member', localFallback.id, 'upsert', localFallback);
+        this.addAuditLog(
+          actor,
+          isEdit ? 'Member Updated (Pending Sync)' : 'Member Registered (Pending Sync)',
+          'Members',
+          `${localFallback.fullName} saved locally — Firestore returned: ${msg}`,
+          'warning'
+        );
         emitUpdate();
         return { ok: false, mode: 'local', member: localFallback, error: msg };
       }
@@ -1009,7 +574,7 @@ class StorageService {
       this.getMemberRelationships().filter((r) => r.personId !== id && r.relatedMemberId !== id)
     );
     this.setItem(KEYS.MINISTRY_MEMBERS, this.getMinistryMembers().filter((mm) => mm.memberId !== id));
-    void this.enqueueRemote('member', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteMember(id), 'member', id, 'delete', { id });
     this.addAuditLog(actor, 'Member Deleted', 'Members', `Removed ${target.fullName} from ${target.localAssemblyName}.`, 'warning');
     emitUpdate();
   }
@@ -1031,7 +596,7 @@ class StorageService {
       createdAt?: string;
     },
     actor?: User | null
-  ): Promise<{ ok: boolean; mode: 'supabase' | 'local'; relationship?: MemberRelationship; error?: string }> {
+  ): Promise<{ ok: boolean; mode: 'firestore' | 'local'; relationship?: MemberRelationship; error?: string }> {
     const existing = this.getMemberRelationships();
     const conflict = detectRelationshipConflict(
       existing,
@@ -1066,53 +631,30 @@ class StorageService {
       this.setItem(KEYS.MEMBER_RELATIONSHIPS, next);
     };
 
-    if (isSupabaseConfigured() && supabase) {
+    if (canSyncFirestore()) {
       try {
-        const { error } = await supabase.from('member_relationships').upsert(
-          {
-            id: saved.id,
-            district_id: saved.districtId,
-            local_assembly_id: saved.localAssemblyId,
-            person_id: saved.personId,
-            related_member_id: saved.relatedMemberId,
-            relationship_type: saved.relationshipType,
-            is_primary: Boolean(saved.isPrimary),
-            start_date: saved.startDate || null,
-            end_date: saved.endDate || null,
-            notes: saved.notes || null,
-            created_by: saved.createdBy || null,
-            created_at: saved.createdAt,
-            updated_at: saved.updatedAt,
-          },
-          { onConflict: 'id' }
-        );
-        if (error) {
-          writeLocal();
-          void this.enqueueRemote('member_relationship', saved.id, 'upsert', saved);
-          this.addAuditLog(
-            actor,
-            isEdit ? 'Family Link Updated (Pending Sync)' : 'Family Link Added (Pending Sync)',
-            'Family',
-            `${rName} linked as ${saved.relationshipType} of ${pName} — Supabase returned: ${error.message}`,
-            'warning'
-          );
-          emitUpdate();
-          return { ok: false, mode: 'local', relationship: saved, error: error.message };
-        }
+        await firestoreApi.saveRelationship(saved);
         writeLocal();
         this.addAuditLog(
           actor,
           isEdit ? 'Family Link Updated' : 'Family Link Added',
           'Family',
-          `${rName} linked as ${saved.relationshipType} of ${pName}${saved.endDate ? ` (ended ${saved.endDate})` : ''} — confirmed in Supabase.`,
+          `${rName} linked as ${saved.relationshipType} of ${pName}${saved.endDate ? ` (ended ${saved.endDate})` : ''} — confirmed in Firestore.`,
           'info'
         );
         emitUpdate();
-        return { ok: true, mode: 'supabase', relationship: saved };
+        return { ok: true, mode: 'firestore', relationship: saved };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to reach Supabase.';
+        const msg = err instanceof Error ? err.message : 'Unable to reach Firestore.';
         writeLocal();
         void this.enqueueRemote('member_relationship', saved.id, 'upsert', saved);
+        this.addAuditLog(
+          actor,
+          isEdit ? 'Family Link Updated (Pending Sync)' : 'Family Link Added (Pending Sync)',
+          'Family',
+          `${rName} linked as ${saved.relationshipType} of ${pName} — Firestore returned: ${msg}`,
+          'warning'
+        );
         emitUpdate();
         return { ok: false, mode: 'local', relationship: saved, error: msg };
       }
@@ -1148,12 +690,9 @@ class StorageService {
       existing.filter((r) => r.id !== id)
     );
 
-    if (isSupabaseConfigured() && supabase) {
+    if (canSyncFirestore()) {
       try {
-        const { error } = await supabase.from('member_relationships').delete().eq('id', id);
-        if (error) {
-          void this.enqueueRemote('member_relationship', id, 'delete', { id });
-        }
+        await firestoreApi.deleteRelationship(id);
       } catch {
         void this.enqueueRemote('member_relationship', id, 'delete', { id });
       }
@@ -1202,7 +741,7 @@ class StorageService {
   public async publishMembershipFormConfig(
     config: MembershipFormConfig,
     actor?: User | null
-  ): Promise<{ ok: boolean; mode: 'supabase' | 'local'; config: MembershipFormConfig; error?: string }> {
+  ): Promise<{ ok: boolean; mode: 'firestore' | 'local'; config: MembershipFormConfig; error?: string }> {
     const current = this.getMembershipFormConfig();
     const now = new Date().toISOString();
     const published: MembershipFormConfig = {
@@ -1219,47 +758,28 @@ class StorageService {
     this.setItem(KEYS.MEMBERSHIP_FORM_CONFIG, published);
     this.safeSetRaw(KEYS.MEMBERSHIP_FORM_DRAFT, JSON.stringify(published));
 
-    if (isSupabaseConfigured() && supabase) {
+    if (canSyncFirestore()) {
       try {
-        const { error } = await supabase.from('membership_form_configs').upsert(
-          {
-            id: published.id,
-            organization_title: published.organizationTitle,
-            form_title: published.formTitle,
-            intro_text: published.introText,
-            version: published.version,
-            status: published.status,
-            sections: published.sections,
-            published_at: published.publishedAt,
-            published_by: published.publishedBy,
-            updated_at: published.updatedAt,
-            updated_by: published.updatedBy,
-          },
-          { onConflict: 'id' }
-        );
-        if (error) {
-          void this.enqueueRemote('membership_form_config', published.id, 'upsert', published);
-          this.addAuditLog(
-            actor,
-            'Membership Form Published (Local)',
-            'Form Builder',
-            `Published v${published.version} locally — Supabase warning: ${error.message}`,
-            'warning'
-          );
-          emitUpdate();
-          return { ok: false, mode: 'local', config: published, error: error.message };
-        }
+        await firestoreApi.saveMembershipFormConfig(published);
         this.addAuditLog(
           actor,
           'Membership Form Published',
           'Form Builder',
-          `Published Church Membership Registration Form v${published.version} to Supabase.`,
+          `Published Church Membership Registration Form v${published.version} to Firestore.`,
           'info'
         );
         emitUpdate();
-        return { ok: true, mode: 'supabase', config: published };
+        return { ok: true, mode: 'firestore', config: published };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to reach Supabase.';
+        const msg = err instanceof Error ? err.message : 'Unable to reach Firestore.';
+        void this.enqueueRemote('membership_form_config', published.id, 'upsert', published);
+        this.addAuditLog(
+          actor,
+          'Membership Form Published (Local)',
+          'Form Builder',
+          `Published v${published.version} locally — Firestore warning: ${msg}`,
+          'warning'
+        );
         emitUpdate();
         return { ok: false, mode: 'local', config: published, error: msg };
       }
@@ -1300,7 +820,7 @@ class StorageService {
     return this.getItem<MembershipDraft[]>(KEYS.MEMBERSHIP_DRAFTS, []);
   }
 
-  public async saveMembershipDraft(draft: MembershipDraft): Promise<{ mode: 'supabase' | 'local'; error?: string }> {
+  public async saveMembershipDraft(draft: MembershipDraft): Promise<{ mode: 'firestore' | 'local'; error?: string }> {
     const list = this.getMembershipDrafts();
     const saved: MembershipDraft = {
       ...draft,
@@ -1311,27 +831,11 @@ class StorageService {
     else list.unshift(saved);
     this.setItem(KEYS.MEMBERSHIP_DRAFTS, list);
 
-    if (isSupabaseConfigured() && supabase) {
+    if (canSyncFirestore()) {
       try {
-        const { error } = await supabase.from('membership_drafts').upsert(
-          {
-            id: saved.id,
-            member_id: saved.memberId || null,
-            household_id: saved.householdId || null,
-            assembly_id: saved.assemblyId,
-            assembly_name: saved.assemblyName,
-            display_name: saved.displayName,
-            values: saved.values,
-            recorded_by_user_id: saved.recordedByUserId,
-            recorded_by_name: saved.recordedByName,
-            created_at: saved.createdAt,
-            updated_at: saved.updatedAt,
-          },
-          { onConflict: 'id' }
-        );
+        await firestoreApi.saveMembershipDraft({ ...saved, districtId: 'dist-buoho' });
         emitUpdate();
-        if (error) return { mode: 'local', error: error.message };
-        return { mode: 'supabase' };
+        return { mode: 'firestore' };
       } catch (err) {
         emitUpdate();
         return { mode: 'local', error: err instanceof Error ? err.message : 'Offline' };
@@ -1346,9 +850,9 @@ class StorageService {
       KEYS.MEMBERSHIP_DRAFTS,
       this.getMembershipDrafts().filter((d) => d.id !== id)
     );
-    if (isSupabaseConfigured() && supabase) {
+    if (canSyncFirestore()) {
       try {
-        await supabase.from('membership_drafts').delete().eq('id', id);
+        await firestoreApi.deleteMembershipDraft(id);
       } catch {
         // ignore if offline
       }
@@ -1400,7 +904,7 @@ class StorageService {
     const idx = list.findIndex((a) => a.id === record.id);
     const saved: AttendanceRecord = {
       ...record,
-      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      syncStatus: canSyncFirestore() ? 'synced' : isFirebaseConfigured() ? 'pending_sync' : 'saved_local',
       createdAt: record.createdAt || new Date().toISOString(),
     };
     if (idx >= 0) list[idx] = saved;
@@ -1410,8 +914,17 @@ class StorageService {
     if (entries) {
       const existing = this.getAttendanceEntries().filter((e) => e.sessionId !== record.id);
       this.setItem(KEYS.ATTENDANCE_ENTRIES, [...entries, ...existing]);
+      for (const entry of entries) {
+        this.syncWrite(
+          firestoreApi.saveAttendanceEntry({ ...entry, districtId: saved.districtId, localAssemblyId: saved.localAssemblyId }),
+          'attendance',
+          entry.id,
+          'upsert',
+          entry
+        );
+      }
     }
-    void this.enqueueRemote('attendance', saved.id, 'upsert', saved);
+    this.syncWrite(firestoreApi.saveAttendance(saved), 'attendance', saved.id, 'upsert', saved);
     this.addAuditLog(actor, idx >= 0 ? 'Attendance Updated' : 'Attendance Recorded', 'Attendance', `${saved.serviceType} (${saved.date}) at ${saved.localAssemblyName} — Total: ${saved.total}.`, 'info');
     emitUpdate();
   }
@@ -1427,7 +940,7 @@ class StorageService {
     if (!target) return;
     this.setItem(KEYS.ATTENDANCE, list.filter((a) => a.id !== id));
     this.setItem(KEYS.ATTENDANCE_ENTRIES, this.getAttendanceEntries().filter((e) => e.sessionId !== id));
-    void this.enqueueRemote('attendance', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteAttendance(id), 'attendance', id, 'delete', { id });
     this.addAuditLog(actor, 'Attendance Deleted', 'Attendance', `Removed ${target.serviceType} (${target.date}) at ${target.localAssemblyName}.`, 'warning');
     emitUpdate();
   }
@@ -1443,7 +956,7 @@ class StorageService {
     if (idx >= 0) list[idx] = { ...plan, updatedAt: new Date().toISOString() };
     else list.unshift(plan);
     this.setItem(KEYS.VISITATION_PLANS, list);
-    void this.enqueueRemote('visitation_plan', plan.id, 'upsert', plan);
+    this.syncWrite(firestoreApi.saveVisitationPlan(plan), 'visitation_plan', plan.id, 'upsert', plan);
     this.addAuditLog(actor, idx >= 0 ? 'Visit Plan Updated' : 'Visit Scheduled', 'Visitation', `${plan.title} (${plan.scheduledDate}) — ${plan.status}.`, 'info');
     emitUpdate();
   }
@@ -1457,7 +970,7 @@ class StorageService {
     const idx = list.findIndex((r) => r.id === record.id);
     const saved: VisitationRecord = {
       ...record,
-      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      syncStatus: canSyncFirestore() ? 'synced' : isFirebaseConfigured() ? 'pending_sync' : 'saved_local',
     };
     if (idx >= 0) list[idx] = saved;
     else list.unshift(saved);
@@ -1473,7 +986,7 @@ class StorageService {
         );
       }
     }
-    void this.enqueueRemote('visitation_record', saved.id, 'upsert', saved);
+    this.syncWrite(firestoreApi.saveVisitationRecord(saved), 'visitation_record', saved.id, 'upsert', saved);
     this.addAuditLog(actor, 'Visit Completed', 'Visitation', `${saved.purpose} (${saved.visitDate}) at ${saved.localAssemblyName}.`, 'info');
     emitUpdate();
   }
@@ -1488,7 +1001,7 @@ class StorageService {
     if (idx >= 0) list[idx] = task;
     else list.unshift(task);
     this.setItem(KEYS.FOLLOW_UPS, list);
-    void this.enqueueRemote('follow_up', task.id, 'upsert', task);
+    this.syncWrite(firestoreApi.saveFollowUpTask(task), 'follow_up', task.id, 'upsert', task);
     this.addAuditLog(actor, idx >= 0 ? 'Follow-Up Updated' : 'Follow-Up Created', 'Visitation', `${task.title} — ${task.status}.`, 'info');
     emitUpdate();
   }
@@ -1498,7 +1011,7 @@ class StorageService {
     const target = list.find((p) => p.id === id);
     if (!target) return;
     this.setItem(KEYS.VISITATION_PLANS, list.filter((p) => p.id !== id));
-    void this.enqueueRemote('visitation_plan', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteVisitationPlan(id), 'visitation_plan', id, 'delete', { id });
     this.addAuditLog(actor, 'Visit Plan Deleted', 'Visitation', `Removed plan "${target.title}".`, 'warning');
     emitUpdate();
   }
@@ -1508,7 +1021,7 @@ class StorageService {
     const target = list.find((r) => r.id === id);
     if (!target) return;
     this.setItem(KEYS.VISITATION_RECORDS, list.filter((r) => r.id !== id));
-    void this.enqueueRemote('visitation_record', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteVisitationRecord(id), 'visitation_record', id, 'delete', { id });
     this.addAuditLog(actor, 'Visit Record Deleted', 'Visitation', `Removed visit record ${target.purpose} (${target.visitDate}).`, 'warning');
     emitUpdate();
   }
@@ -1518,7 +1031,7 @@ class StorageService {
     const target = list.find((t) => t.id === id);
     if (!target) return;
     this.setItem(KEYS.FOLLOW_UPS, list.filter((t) => t.id !== id));
-    void this.enqueueRemote('follow_up', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteFollowUpTask(id), 'follow_up', id, 'delete', { id });
     this.addAuditLog(actor, 'Follow-Up Deleted', 'Visitation', `Removed follow-up "${target.title}".`, 'warning');
     emitUpdate();
   }
@@ -1547,12 +1060,12 @@ class StorageService {
     const idx = list.findIndex((t) => t.id === tx.id);
     const saved: FinancialTransaction = {
       ...tx,
-      syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
+      syncStatus: canSyncFirestore() ? 'synced' : isFirebaseConfigured() ? 'pending_sync' : 'saved_local',
     };
     if (idx >= 0) list[idx] = saved;
     else list.unshift(saved);
     this.setItem(KEYS.TRANSACTIONS, list);
-    void this.enqueueRemote('finance', saved.id, 'upsert', saved);
+    this.syncWrite(firestoreApi.saveTransaction(saved), 'finance', saved.id, 'upsert', saved);
     this.addAuditLog(actor, idx >= 0 ? 'Transaction Updated' : 'Transaction Recorded', 'Finance', `${saved.type} ${saved.categoryName} (${saved.currency} ${saved.amount}) — ${saved.referenceNumber}.`, 'info');
     emitUpdate();
   }
@@ -1567,7 +1080,7 @@ class StorageService {
     if (idx >= 0) list[idx] = rec;
     else list.unshift(rec);
     this.setItem(KEYS.TITHE, list);
-    void this.enqueueRemote('tithe', rec.id, 'upsert', rec);
+    this.syncWrite(firestoreApi.saveTitheRecord(rec), 'tithe', rec.id, 'upsert', rec);
     this.addAuditLog(actor, idx >= 0 ? 'Tithe Updated' : 'Tithe Recorded', 'Finance', `Tithe receipt ${rec.receiptNumber} (${rec.currency} ${rec.amount}) for ${rec.periodMonth}.`, 'info');
     emitUpdate();
   }
@@ -1577,7 +1090,7 @@ class StorageService {
     const target = list.find((t) => t.id === id);
     if (!target) return;
     this.setItem(KEYS.TRANSACTIONS, list.filter((t) => t.id !== id));
-    void this.enqueueRemote('finance', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteTransaction(id), 'finance', id, 'delete', { id });
     this.addAuditLog(actor, 'Transaction Deleted', 'Finance', `Removed transaction ${target.referenceNumber} (${target.currency} ${target.amount}).`, 'warning');
     emitUpdate();
   }
@@ -1587,7 +1100,7 @@ class StorageService {
     const target = list.find((r) => r.id === id);
     if (!target) return;
     this.setItem(KEYS.TITHE, list.filter((r) => r.id !== id));
-    void this.enqueueRemote('tithe', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteTitheRecord(id), 'tithe', id, 'delete', { id });
     this.addAuditLog(actor, 'Tithe Deleted', 'Finance', `Removed tithe receipt ${target.receiptNumber} (${target.currency} ${target.amount}).`, 'warning');
     emitUpdate();
   }
@@ -1603,7 +1116,7 @@ class StorageService {
     if (idx >= 0) list[idx] = event;
     else list.unshift(event);
     this.setItem(KEYS.WELFARE, list);
-    void this.enqueueRemote('welfare_event', event.id, 'upsert', event);
+    this.syncWrite(firestoreApi.saveWelfareEvent(event), 'welfare_event', event.id, 'upsert', event);
     this.addAuditLog(actor, idx >= 0 ? 'Welfare Event Updated' : 'Welfare Event Created', 'Welfare', `${event.title} (${event.status}) — Calc: ${event.calculatedTotal}.`, 'info');
     emitUpdate();
   }
@@ -1613,7 +1126,7 @@ class StorageService {
     const target = list.find((e) => e.id === id);
     if (!target) return;
     this.setItem(KEYS.WELFARE, list.filter((e) => e.id !== id));
-    void this.enqueueRemote('welfare_event', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteWelfareEvent(id), 'welfare_event', id, 'delete', { id });
     this.addAuditLog(actor, 'Welfare Event Deleted', 'Welfare', `Removed welfare event "${target.title}".`, 'warning');
     emitUpdate();
   }
@@ -1629,7 +1142,7 @@ class StorageService {
     if (idx >= 0) list[idx] = ret;
     else list.unshift(ret);
     this.setItem(KEYS.RETURNS, list);
-    void this.enqueueRemote('report_return', ret.id, 'upsert', ret);
+    this.syncWrite(firestoreApi.saveReturn(ret), 'report_return', ret.id, 'upsert', ret);
     this.addAuditLog(actor, idx >= 0 ? 'Return Updated' : 'Return Created', 'Reports', `${ret.returnNumber} — ${ret.title} (${ret.status}).`, 'info');
     emitUpdate();
   }
@@ -1639,7 +1152,7 @@ class StorageService {
     const target = list.find((r) => r.id === id);
     if (!target) return;
     this.setItem(KEYS.RETURNS, list.filter((r) => r.id !== id));
-    void this.enqueueRemote('report_return', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteReturn(id), 'report_return', id, 'delete', { id });
     this.addAuditLog(actor, 'Return Deleted', 'Reports', `Removed return ${target.returnNumber} — ${target.title}.`, 'warning');
     emitUpdate();
   }
@@ -1656,7 +1169,7 @@ class StorageService {
     if (idx >= 0) list[idx] = saved;
     else list.unshift(saved);
     this.setItem(KEYS.MINUTES, list);
-    void this.enqueueRemote('minutes', saved.id, 'upsert', saved);
+    this.syncWrite(firestoreApi.saveMinutes(saved), 'minutes', saved.id, 'upsert', saved);
     this.addAuditLog(actor, idx >= 0 ? 'Minutes Updated' : 'Minutes Created', 'Documents', `${saved.referenceNumber} — ${saved.title}.`, 'info');
     emitUpdate();
   }
@@ -1666,7 +1179,7 @@ class StorageService {
     const target = list.find((m) => m.id === id);
     if (!target) return;
     this.setItem(KEYS.MINUTES, list.filter((m) => m.id !== id));
-    void this.enqueueRemote('minutes', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteMinutes(id), 'minutes', id, 'delete', { id });
     this.addAuditLog(actor, 'Minutes Deleted', 'Documents', `Removed minutes ${target.referenceNumber} — ${target.title}.`, 'warning');
     emitUpdate();
   }
@@ -1681,7 +1194,8 @@ class StorageService {
     if (idx >= 0) list[idx] = doc;
     else list.unshift(doc);
     this.setItem(KEYS.DOCUMENTS, list);
-    void this.enqueueRemote('document', doc.id, 'upsert', doc);
+    const { dataUrl: _omitted, ...remoteDoc } = doc;
+    this.syncWrite(firestoreApi.saveDocument(remoteDoc), 'document', doc.id, 'upsert', remoteDoc);
     this.addAuditLog(actor, 'Document Uploaded', 'Documents', `${doc.title} (${doc.fileName}).`, 'info');
     emitUpdate();
   }
@@ -1689,7 +1203,7 @@ class StorageService {
   public deleteDocument(id: string, actor?: User | null): void {
     const target = this.getDocuments().find((d) => d.id === id);
     this.setItem(KEYS.DOCUMENTS, this.getDocuments().filter((d) => d.id !== id));
-    void this.enqueueRemote('document', id, 'delete', { id });
+    this.syncWrite(firestoreApi.deleteDocument(id), 'document', id, 'delete', { id });
     if (target) {
       this.addAuditLog(actor, 'Document Deleted', 'Documents', `Removed ${target.title}.`, 'warning');
     }

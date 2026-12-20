@@ -153,14 +153,14 @@ export const MembershipFormBuilderView: React.FC = () => {
       setDirty(false);
       if (result.ok) {
         notify(
-          result.mode === 'supabase'
-            ? `Published Form v${result.config.version} and saved to Supabase.`
+          result.mode === 'firestore'
+            ? `Published Form v${result.config.version} and saved to Firestore.`
             : `Published Form v${result.config.version} (active locally).`,
           'success'
         );
       } else {
         notify(
-          `Published v${result.config.version} locally, but Supabase sync reported: ${result.error}`,
+          `Published v${result.config.version} locally, but Firestore sync reported: ${result.error}`,
           'info'
         );
       }

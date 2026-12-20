@@ -1,0 +1,346 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "User Account",
+      "description": "Authorized CHMS user profile, role, portal assignment, and jurisdiction scope. Passwords and credentials are never stored here.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 48, "pattern": "^[a-z0-9._-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["superadmin", "district_pastor", "district_clerk", "local_presiding_elder", "local_secretary"] },
+        "portalType": { "type": "string", "enum": ["superadmin", "district_pastor", "district_secretariat", "local_assembly"] },
+        "jurisdictionLevel": { "type": "string", "enum": ["global", "area", "district", "local"] },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "districtName": { "type": "string", "maxLength": 120 },
+        "assemblyId": { "type": "string", "maxLength": 64 },
+        "assemblyName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "locked", "inactive"] },
+        "extraPermissions": { "type": "array" },
+        "passwordResetRequired": { "type": "boolean" },
+        "linkedOfficerId": { "type": "string", "maxLength": 64 },
+        "lastLogin": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "username", "name", "role", "portalType", "jurisdictionLevel", "districtId", "status"]
+    },
+    "SystemBootstrap": {
+      "title": "System Bootstrap Sentinel",
+      "description": "Single immutable document locking first-time Superadmin initialization once completed.",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean" },
+        "superadminUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "initializedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["initialized", "superadminUid"]
+    },
+    "District": {
+      "title": "District",
+      "description": "Church district organizational profile and configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 32 },
+        "areaName": { "type": "string", "maxLength": 120 },
+        "country": { "type": "string", "maxLength": 80 },
+        "pastorName": { "type": "string", "maxLength": 120 },
+        "clerkName": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["id", "name", "areaName", "country"]
+    },
+    "LocalAssembly": {
+      "title": "Local Assembly",
+      "description": "Local congregation within a district.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 32 },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["Active", "Planting", "Archived"] }
+      },
+      "required": ["id", "name", "districtId", "status"]
+    },
+    "ChurchOfficer": {
+      "title": "Church Officer",
+      "description": "Ordained officer or leader record scoped to district and local assembly.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "gender": { "type": "string", "enum": ["Male", "Female"] },
+        "officerRole": { "type": "string", "enum": ["Pastor", "Pastor's Wife", "Presiding Elder", "Elder", "Deacon", "Deaconess"] },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "localAssemblyId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["Active", "On Leave", "Emeritus", "Archived"] }
+      },
+      "required": ["id", "fullName", "officerRole", "districtId", "localAssemblyId", "status"]
+    },
+    "Household": {
+      "title": "Household",
+      "description": "Physical household record with address, community, and optional GPS location.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "householdCode": { "type": "string", "maxLength": 48 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "localAssemblyId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "community": { "type": "string", "maxLength": 120 },
+        "residentialAddress": { "type": "string", "maxLength": 240 }
+      },
+      "required": ["id", "name", "districtId", "localAssemblyId"]
+    },
+    "HouseholdMemberLink": {
+      "title": "Household Member Link",
+      "description": "Junction record linking a member to a household.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "householdId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "districtId": { "type": "string", "maxLength": 64 },
+        "localAssemblyId": { "type": "string", "maxLength": 64 },
+        "relationshipToHead": { "type": "string", "maxLength": 48 }
+      },
+      "required": ["id", "householdId", "memberId", "relationshipToHead"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Church member or new convert profile including baptism, dedication, and communion records.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "localAssemblyId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "membershipStatus": { "type": "string", "enum": ["Full Member", "New Convert", "Visitor", "Transferred In", "Transferred Out", "Inactive"] },
+        "ageClass": { "type": "string", "enum": ["Adult", "Teen", "Child"] },
+        "phone": { "type": "string", "maxLength": 32 },
+        "photoUrl": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "fullName", "districtId", "localAssemblyId", "membershipStatus", "ageClass"]
+    },
+    "MemberRelationship": {
+      "title": "Member Family Relationship",
+      "description": "Single authoritative bidirectional link between two member records.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "localAssemblyId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "personId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "relatedMemberId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "relationshipType": { "type": "string", "maxLength": 48 }
+      },
+      "required": ["id", "districtId", "localAssemblyId", "personId", "relatedMemberId", "relationshipType"]
+    },
+    "Ministry": {
+      "title": "Ministry",
+      "description": "District or assembly ministry/department.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 32 },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] }
+      },
+      "required": ["id", "name", "districtId", "status"]
+    },
+    "MinistryMember": {
+      "title": "Ministry Member Assignment",
+      "description": "Assignment of a member to a ministry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ministryId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "districtId": { "type": "string", "maxLength": 64 },
+        "localAssemblyId": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ministryId", "memberId"]
+    },
+    "AttendanceRecord": {
+      "title": "Attendance Session Record",
+      "description": "Service attendance summary for an assembly.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "localAssemblyId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 32 },
+        "total": { "type": "number" }
+      },
+      "required": ["id", "districtId", "localAssemblyId", "date", "total"]
+    },
+    "AttendanceEntry": {
+      "title": "Attendance Roll-Call Entry",
+      "description": "Individual member mark within an attendance session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["Present", "Absent", "Excused", "Visitor"] }
+      },
+      "required": ["id", "sessionId", "status"]
+    },
+    "VisitationRecord": {
+      "title": "Visitation / Follow-up Record",
+      "description": "Pastoral visitation plan, completed visit record, or follow-up task.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "localAssemblyId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "districtId", "localAssemblyId"]
+    },
+    "FinancialRecord": {
+      "title": "Financial Transaction / Tithe",
+      "description": "Financial ledger entry or tithe receipt with verification state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "localAssemblyId": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "verificationStatus": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "districtId", "amount"]
+    },
+    "WelfareEvent": {
+      "title": "Welfare Event",
+      "description": "Officers welfare event with contributions subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["Draft", "Under Review", "Verified", "Locked"] }
+      },
+      "required": ["id", "title", "districtId", "status"]
+    },
+    "ReportReturn": {
+      "title": "Official Return",
+      "description": "Monthly, quarterly, or annual church return.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "districtId": { "type": "string", "maxLength": 64 },
+        "localAssemblyId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Draft", "Submitted", "Approved"] }
+      },
+      "required": ["id", "title", "status"]
+    },
+    "DocumentRecord": {
+      "title": "Official Document / Minutes",
+      "description": "Document metadata linking to Firebase Storage files, or official meeting minutes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 180 },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "localAssemblyId": { "type": "string", "maxLength": 64 },
+        "storagePath": { "type": "string", "maxLength": 360 }
+      },
+      "required": ["id", "title", "districtId"]
+    },
+    "MembershipFormConfig": {
+      "title": "Membership Form Configuration",
+      "description": "Configurable Church of Pentecost membership registration form schema.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "version": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published"] }
+      },
+      "required": ["id", "version", "status"]
+    },
+    "MembershipDraft": {
+      "title": "Membership Registration Draft",
+      "description": "In-progress membership registration saved by an authorized user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "assemblyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "recordedByUserId": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "assemblyId", "recordedByUserId"]
+    },
+    "AuditLog": {
+      "title": "Audit Log Entry",
+      "description": "Append-only security and record audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 120 },
+        "module": { "type": "string", "maxLength": 64 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] }
+      },
+      "required": ["id", "userId", "action", "module", "severity"]
+    },
+    "AppSettings": {
+      "title": "System Settings",
+      "description": "District-wide branding, signatory, currency, and localization settings.",
+      "type": "object",
+      "properties": {
+        "organizationName": { "type": "string", "maxLength": 140 },
+        "districtName": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["organizationName", "districtName"]
+    },
+    "PastoralPrivateNote": {
+      "title": "Confidential Pastoral Note",
+      "description": "Restricted counseling and pastoral care note isolated from general member profiles.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "districtId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "localAssemblyId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 8000 }
+      },
+      "required": ["memberId", "districtId", "localAssemblyId"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "UserAccount" }, "description": "Authorized CHMS user profiles, roles, and assembly assignments (no passwords)." },
+    "/system/bootstrap": { "schema": { "$ref": "SystemBootstrap" }, "description": "Immutable lock document recording initial Superadmin setup completion." },
+    "/system/settings": { "schema": { "$ref": "AppSettings" }, "description": "Global CHMS branding and district settings." },
+    "/districts/{districtId}": { "schema": { "$ref": "District" }, "description": "Church districts." },
+    "/local_assemblies/{assemblyId}": { "schema": { "$ref": "LocalAssembly" }, "description": "Local assemblies belonging to districts." },
+    "/church_officers/{officerId}": { "schema": { "$ref": "ChurchOfficer" }, "description": "Ordained church officers directory." },
+    "/households/{householdId}": { "schema": { "$ref": "Household" }, "description": "House-to-house household records with optional GPS." },
+    "/household_links/{linkId}": { "schema": { "$ref": "HouseholdMemberLink" }, "description": "Member-to-household assignments." },
+    "/members/{memberId}": { "schema": { "$ref": "Member" }, "description": "Church member and new convert profiles." },
+    "/members/{memberId}/pastoral_private/{noteId}": { "schema": { "$ref": "PastoralPrivateNote" }, "description": "Restricted pastoral/counseling notes readable only by pastoral.view or superadmin." },
+    "/member_relationships/{relationshipId}": { "schema": { "$ref": "MemberRelationship" }, "description": "Relational bidirectional family links (spouse, children, adopted/step/ward, parents, guardians)." },
+    "/ministries/{ministryId}": { "schema": { "$ref": "Ministry" }, "description": "District and local ministries." },
+    "/ministry_members/{assignmentId}": { "schema": { "$ref": "MinistryMember" }, "description": "Member ministry assignments." },
+    "/attendance_records/{recordId}": { "schema": { "$ref": "AttendanceRecord" }, "description": "Service attendance sessions." },
+    "/attendance_records/{recordId}/entries/{entryId}": { "schema": { "$ref": "AttendanceEntry" }, "description": "Individual roll-call marks inside a session." },
+    "/attendance_entries/{entryId}": { "schema": { "$ref": "AttendanceEntry" }, "description": "Indexed flat mirror of attendance entries for fast per-member history queries." },
+    "/visitation_plans/{planId}": { "schema": { "$ref": "VisitationRecord" }, "description": "Scheduled visitation plans." },
+    "/visitation_records/{recordId}": { "schema": { "$ref": "VisitationRecord" }, "description": "Completed visitation records." },
+    "/follow_up_tasks/{taskId}": { "schema": { "$ref": "VisitationRecord" }, "description": "Follow-up tasks linked to members or households." },
+    "/finance_categories/{categoryId}": { "schema": { "$ref": "FinancialRecord" }, "description": "Income and expense categories." },
+    "/financial_transactions/{txId}": { "schema": { "$ref": "FinancialRecord" }, "description": "Income and expense ledger transactions." },
+    "/tithe_records/{titheId}": { "schema": { "$ref": "FinancialRecord" }, "description": "Tithe receipts." },
+    "/welfare_events/{eventId}": { "schema": { "$ref": "WelfareEvent" }, "description": "Officers welfare events and reconciliation summaries." },
+    "/report_returns/{returnId}": { "schema": { "$ref": "ReportReturn" }, "description": "Official district and local returns." },
+    "/minutes_records/{minutesId}": { "schema": { "$ref": "DocumentRecord" }, "description": "Official council and presbytery minutes." },
+    "/documents/{docId}": { "schema": { "$ref": "DocumentRecord" }, "description": "Document repository metadata referencing Firebase Storage objects." },
+    "/report_templates/{templateId}": { "schema": { "$ref": "DocumentRecord" }, "description": "Reusable report templates." },
+    "/membership_form_configs/{configId}": { "schema": { "$ref": "MembershipFormConfig" }, "description": "Configurable membership registration form versions." },
+    "/membership_drafts/{draftId}": { "schema": { "$ref": "MembershipDraft" }, "description": "Saved in-progress membership registration drafts." },
+    "/audit_logs/{logId}": { "schema": { "$ref": "AuditLog" }, "description": "Append-only CHMS audit trail." }
+  }
+}

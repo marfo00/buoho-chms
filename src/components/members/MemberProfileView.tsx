@@ -337,8 +337,8 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({
     setRelModalOpen(false);
     setEditingRel(null);
     notify(
-      res.mode === 'supabase'
-        ? 'Family relationship saved and confirmed in database.'
+      res.mode === 'firestore'
+        ? 'Family relationship saved and confirmed in Firestore.'
         : 'Family relationship saved locally.',
       res.ok ? 'success' : 'info'
     );
@@ -951,7 +951,7 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({
             label="Sync Status"
             value={
               member.syncStatus === 'synced'
-                ? 'Synced (Supabase)'
+                ? 'Synced (Firestore)'
                 : member.syncStatus === 'pending_sync'
                 ? 'Pending Sync'
                 : 'Saved Locally'

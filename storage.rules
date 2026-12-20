@@ -1,0 +1,79 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny everything
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isImageFile() {
+      return request.resource.contentType.matches('image/(jpeg|jpg|png|webp)')
+        && request.resource.size < 5 * 1024 * 1024;
+    }
+
+    function isDocumentFile() {
+      return (
+        request.resource.contentType.matches('application/pdf') ||
+        request.resource.contentType.matches('image/(jpeg|jpg|png|webp)') ||
+        request.resource.contentType.matches('application/vnd\\.openxmlformats-officedocument\\.(wordprocessingml\\.document|spreadsheetml\\.sheet)') ||
+        request.resource.contentType.matches('text/csv') ||
+        request.resource.contentType.matches('text/plain')
+      ) && request.resource.size < 15 * 1024 * 1024;
+    }
+
+    function profile() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && profile().status == 'active';
+    }
+
+    function isSuperadmin() {
+      return isActiveUser() && profile().role == 'superadmin';
+    }
+
+    function isDistrictUser(districtId) {
+      return isActiveUser()
+        && profile().districtId == districtId
+        && (profile().role == 'district_pastor' || profile().role == 'district_clerk');
+    }
+
+    function isAssemblyMember(districtId, assemblyId) {
+      return isActiveUser()
+        && profile().districtId == districtId
+        && profile().assemblyId == assemblyId
+        && (profile().role == 'local_presiding_elder' || profile().role == 'local_secretary');
+    }
+
+    // District branding logo
+    match /branding/{districtId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if (isSuperadmin() || isDistrictUser(districtId)) && isImageFile();
+    }
+
+    // Member photographs — strictly scoped to district or assigned local assembly
+    match /districts/{districtId}/assemblies/{assemblyId}/members/{memberId}/{fileName} {
+      allow read: if isSuperadmin() || isDistrictUser(districtId) || isAssemblyMember(districtId, assemblyId);
+      allow write: if (isSuperadmin() || isDistrictUser(districtId) || isAssemblyMember(districtId, assemblyId)) && isImageFile();
+      allow delete: if isSuperadmin() || isDistrictUser(districtId);
+    }
+
+    // Official documents & reports — strictly scoped to district or assigned assembly
+    match /districts/{districtId}/documents/{docId}/{fileName} {
+      allow read: if isSuperadmin() || isDistrictUser(districtId);
+      allow write: if (isSuperadmin() || isDistrictUser(districtId)) && isDocumentFile();
+      allow delete: if isSuperadmin();
+    }
+
+    match /districts/{districtId}/assemblies/{assemblyId}/documents/{docId}/{fileName} {
+      allow read: if isSuperadmin() || isDistrictUser(districtId) || isAssemblyMember(districtId, assemblyId);
+      allow write: if (isSuperadmin() || isDistrictUser(districtId) || isAssemblyMember(districtId, assemblyId)) && isDocumentFile();
+      allow delete: if isSuperadmin() || isDistrictUser(districtId);
+    }
+  }
+}

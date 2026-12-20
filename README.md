@@ -31,31 +31,46 @@ Buoho Central · Sasa · Revival · Victory · English · Miracle · Bethel · W
 
 This repository is structured for **zero-config Vercel deployment** (Vite frontend in `dist/` + serverless API functions in `/api/*`).
 
-### 1. Run Supabase SQL Migrations (Recommended for Durable Cloud Storage)
-1. Create or open your project in the [Supabase Dashboard](https://supabase.com/dashboard).
-2. In the **SQL Editor**, run:
-   - [`supabase/schema.sql`](./supabase/schema.sql) (if starting from an empty database)
-   - [`supabase/migrations/001_full_chms_schema.sql`](./supabase/migrations/001_full_chms_schema.sql) (safe additive migration adding households, relationships, visitation, ministries, finance/tithe, minutes, documents, `local_secretary`, `password_hash`, and jurisdiction-aware RLS policies)
+### 1. Configure Firebase (Auth, Firestore & Storage)
+1. Open your project in the [Firebase Console](https://console.firebase.google.com/).
+2. Enable **Authentication → Sign-in method → Email/Password** so username/password login works for all 4 portals.
+3. Review and deploy the included security rules and indexes:
+   - [`firestore.rules`](./firestore.rules) — strict RBAC, district/assembly isolation, terminal state locking, append-only audit logs
+   - [`firestore.indexes.json`](./firestore.indexes.json) — composite indexes for directory, attendance, visitation, finance, and draft queries
+   - [`storage.rules`](./storage.rules) — MIME/size-validated Storage access for branding, member photos, and official documents
+4. First-time Superadmin setup creates `/system/bootstrap` and `/users/{uid}` atomically. Once initialized, setup is permanently locked; signing out never removes any account or flag.
 
 ### 2. Configure Vercel Environment Variables
-In **Vercel Project Settings → Environment Variables**, add:
+In **Vercel Project Settings → Environment Variables**, add the public Firebase web config:
 
 ```env
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
-SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
+VITE_FIREBASE_API_KEY=your-api-key
+VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-project-id
+VITE_FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
+VITE_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
+VITE_FIREBASE_APP_ID=your-app-id
+VITE_FIREBASE_DATABASE_ID=(default)
+```
+
+Optional **server-only** variables (never prefix with `VITE_`):
+
+```env
 SESSION_SECRET=generate-a-long-random-string
 GEMINI_API_KEY=your-gemini-api-key
 ```
 
-- `SUPABASE_SERVICE_ROLE_KEY` enables durable server-side user accounts on Vercel serverless functions (`public.system_users`). Keep it **server-only** (never prefix with `VITE_`).
-- `SESSION_SECRET` ensures Bearer session tokens remain valid across Vercel serverless cold starts.
 - `GEMINI_API_KEY` is optional; without it, WhatsApp welfare extraction automatically falls back to deterministic local parsing.
+- If migrating from a legacy Supabase JSON export, validate and inspect duplicates safely with:
+  ```bash
+  npx tsx scripts/migrate-supabase-to-firebase.ts --input ./backup.json --dry-run --report ./migration-report.json
+  ```
+- Historical SQL schemas remain archived under `supabase/` for audit comparison and are not imported by the application.
 
 ### 3. Push to GitHub & Import in Vercel
 ```bash
 git add .
-git commit -m "Production-ready Buoho District CHMS"
+git commit -m "Migrate Buoho District CHMS backend to Firebase"
 git push origin main
 ```
 

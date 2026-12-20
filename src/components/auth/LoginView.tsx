@@ -132,7 +132,7 @@ export const LoginView: React.FC = () => {
                 </h2>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   {configError ||
-                    'This deployment cannot verify administrator accounts because permanent Supabase database credentials are missing.'}
+                    'This deployment cannot verify administrator accounts because Firebase configuration credentials are missing.'}
                 </p>
                 {missingEnvVars.length > 0 && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
@@ -147,7 +147,7 @@ export const LoginView: React.FC = () => {
                   </div>
                 )}
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
-                  Run <span className="font-mono text-slate-800">supabase/migrations/003_permanent_auth_and_family_relationships.sql</span> in Supabase, add the server variables above in Vercel, and redeploy. Existing accounts are never deleted.
+                  Ensure Email/Password sign-in is enabled in Firebase Console, add the <span className="font-mono text-slate-800">VITE_FIREBASE_*</span> variables in Vercel, and redeploy. Existing accounts are never deleted.
                 </div>
                 <button
                   type="button"

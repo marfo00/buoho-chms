@@ -3,6 +3,8 @@ import { Download, FileText, FolderOpen, Pencil, Plus, Trash2, Upload } from 'lu
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { generateTemplatePdf } from '../../services/pdfGenerator';
+import { uploadOfficialDocument, deleteStoredFile } from '../../services/firebaseStorageService';
+import { canSyncFirestore } from '../../services/firestoreService';
 import { DocumentRecord, MinutesRecord, ReportTemplate } from '../../types/chms';
 import { Modal } from '../common/Modal';
 import { useToast } from '../common/ToastProvider';
@@ -49,6 +51,7 @@ export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery 
     fileName: string;
     fileType: string;
     fileSizeBytes: number;
+    storagePath?: string;
     dataUrl?: string;
   }>({
     title: '',
@@ -180,10 +183,30 @@ export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery 
     notify('Meeting minutes removed.', 'info');
   };
 
-  const handleFilePick = (file: File | undefined) => {
+  const handleFilePick = async (file: File | undefined) => {
     if (!file) return;
+    if (canSyncFirestore()) {
+      try {
+        const tempId = `doc-${Date.now().toString(36)}`;
+        const uploaded = await uploadOfficialDocument('dist-buoho', effectiveAssemblyId, tempId, file);
+        setDocForm((p) => ({
+          ...p,
+          title: p.title || file.name.replace(/\.[^.]+$/, ''),
+          fileName: uploaded.fileName,
+          fileType: uploaded.fileType,
+          fileSizeBytes: uploaded.fileSizeBytes,
+          storagePath: uploaded.storagePath,
+          dataUrl: uploaded.downloadUrl,
+        }));
+        notify('File uploaded to Firebase Storage.', 'success');
+        return;
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Firebase Storage upload failed.', 'error');
+        return;
+      }
+    }
     if (file.size > MAX_INLINE_FILE_BYTES) {
-      notify('File exceeds 1.5 MB local storage limit. Configure Supabase Storage for larger files.', 'error');
+      notify('File exceeds 1.5 MB local storage limit. Sign in with Firebase Storage enabled for larger files.', 'error');
       return;
     }
     const reader = new FileReader();
@@ -215,6 +238,7 @@ export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery 
         fileName: docForm.fileName,
         fileType: docForm.fileType,
         fileSizeBytes: docForm.fileSizeBytes,
+        storagePath: docForm.storagePath,
         dataUrl: docForm.dataUrl,
         districtId: 'dist-buoho',
         localAssemblyId: asm?.id,
@@ -239,6 +263,9 @@ export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery 
       destructive: true,
     });
     if (!ok) return;
+    if (doc.storagePath && canSyncFirestore()) {
+      await deleteStoredFile(doc.storagePath).catch(() => undefined);
+    }
     storageService.deleteDocument(doc.id, currentUser);
     notify('Document removed.', 'info');
   };

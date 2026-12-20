@@ -1,7 +1,18 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { LocalAssembly, Permission, PortalType, Role, User } from '../types/chms';
 import { ROLE_PERMISSIONS, ROLE_TO_PORTAL } from '../lib/permissions';
+import { auth, isFirebaseConfigured } from '../lib/firebase';
 import { storageService } from '../services/storageService';
+import {
+  bootstrapInitialSuperadmin,
+  checkBootstrapInitialized,
+  formatFirebaseAuthError,
+  loadUserProfile,
+  profileToUser,
+  signInWithFirebase,
+  signOutFromFirebase,
+} from '../services/firebaseAuthService';
 
 export interface PerspectiveOverride {
   portalType: PortalType;
@@ -15,7 +26,7 @@ interface AuthContextType {
   authToken: string | null;
   needsSetup: boolean;
   persistenceReady: boolean;
-  authStorage: 'supabase' | 'local-file' | 'unconfigured' | null;
+  authStorage: 'firebase' | 'unconfigured' | null;
   missingEnvVars: string[];
   configError: string | null;
   authLoading: boolean;
@@ -56,56 +67,109 @@ function hydrateUser(raw: Omit<User, 'permissions'> & { permissions?: Permission
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Security rule: keep Bearer session token & user strictly in React memory (never localStorage)
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
-  const [persistenceReady, setPersistenceReady] = useState(true);
-  const [authStorage, setAuthStorage] = useState<'supabase' | 'local-file' | 'unconfigured' | null>(null);
+  const [persistenceReady, setPersistenceReady] = useState(isFirebaseConfigured());
+  const [authStorage, setAuthStorage] = useState<'firebase' | 'unconfigured' | null>(
+    isFirebaseConfigured() ? 'firebase' : 'unconfigured'
+  );
   const [missingEnvVars, setMissingEnvVars] = useState<string[]>([]);
   const [configError, setConfigError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [perspective, setPerspectiveState] = useState<PerspectiveOverride | null>(null);
 
+  const syncAfterAuth = useCallback((user: User) => {
+    void storageService.syncFromFirestore({
+      role: user.role,
+      districtId: user.districtId || 'dist-buoho',
+      assemblyId: user.assemblyId,
+    });
+  }, []);
+
   const refreshAuthStatus = useCallback(async () => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 5000);
-    try {
-      const res = await fetch('/api/auth/status', { signal: controller.signal });
-      const data = await res.json().catch(() => ({}));
-      const ready = data.persistenceReady !== false && res.ok;
-      setPersistenceReady(ready);
-      setNeedsSetup(ready && Boolean(data.needsSetup));
-      if (data.authStorage === 'supabase' || data.authStorage === 'local-file' || data.authStorage === 'unconfigured') {
-        setAuthStorage(data.authStorage);
-      }
-      setMissingEnvVars(Array.isArray(data.missingEnvVars) ? data.missingEnvVars.map(String) : []);
+    if (!isFirebaseConfigured()) {
+      setPersistenceReady(false);
+      setAuthStorage('unconfigured');
+      setNeedsSetup(false);
+      setMissingEnvVars([
+        'VITE_FIREBASE_API_KEY',
+        'VITE_FIREBASE_AUTH_DOMAIN',
+        'VITE_FIREBASE_PROJECT_ID',
+        'VITE_FIREBASE_APP_ID',
+      ]);
       setConfigError(
-        !ready
-          ? String(
-              data.configError ||
-                data.error ||
-                'Permanent authentication database is unavailable. Check Supabase environment configuration.'
-            )
-          : null
+        'Firebase configuration is missing. Add your VITE_FIREBASE_* environment variables and redeploy.'
       );
-    } catch {
-      // Keep existing state so the sign-in form remains usable
-    } finally {
-      window.clearTimeout(timer);
       setAuthLoading(false);
+      return;
     }
+
+    const status = await checkBootstrapInitialized();
+    setPersistenceReady(status.ready);
+    setAuthStorage(status.ready ? 'firebase' : 'unconfigured');
+    setNeedsSetup(status.ready && !status.initialized);
+    setMissingEnvVars([]);
+    setConfigError(status.ready ? null : status.error || 'Unable to connect to Firebase Firestore.');
+    setAuthLoading(false);
   }, []);
 
   useEffect(() => {
     void refreshAuthStatus();
   }, [refreshAuthStatus]);
 
+  // Persistent session restoration across page refreshes & browser restarts
+  useEffect(() => {
+    if (!auth || !isFirebaseConfigured()) {
+      setAuthLoading(false);
+      return;
+    }
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        setCurrentUser(null);
+        setAuthToken(null);
+        setPerspectiveState(null);
+        setAuthLoading(false);
+        return;
+      }
+      try {
+        const [profile, token] = await Promise.all([
+          loadUserProfile(fbUser.uid),
+          fbUser.getIdToken(),
+        ]);
+        if (!profile || profile.status !== 'active') {
+          setCurrentUser(null);
+          setAuthToken(null);
+          await signOutFromFirebase();
+          setAuthLoading(false);
+          return;
+        }
+        const hydrated = hydrateUser(profileToUser(profile));
+        setCurrentUser(hydrated);
+        setAuthToken(token);
+        setNeedsSetup(false);
+        setPersistenceReady(true);
+        setConfigError(null);
+        syncAfterAuth(hydrated);
+      } catch {
+        setCurrentUser(null);
+        setAuthToken(null);
+      } finally {
+        setAuthLoading(false);
+      }
+    });
+    return () => unsubscribe();
+  }, [syncAfterAuth]);
+
   const apiFetch = useCallback(
     async (url: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
-      if (authToken) {
-        headers.set('Authorization', `Bearer ${authToken}`);
+      let token = authToken;
+      if (auth?.currentUser) {
+        token = await auth.currentUser.getIdToken().catch(() => authToken);
+      }
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
       }
       if (init.body && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
@@ -116,43 +180,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const refreshUserFromServer = useCallback(async () => {
-    if (!authToken) return;
-    const res = await apiFetch('/api/auth/me');
-    if (res.ok) {
-      const data = await res.json();
-      setCurrentUser(hydrateUser(data.user));
+    if (!auth?.currentUser) return;
+    const profile = await loadUserProfile(auth.currentUser.uid);
+    if (profile && profile.status === 'active') {
+      setCurrentUser(hydrateUser(profileToUser(profile)));
     }
-  }, [authToken, apiFetch]);
+  }, []);
 
   const login = async (username: string, password: string): Promise<{ success: boolean; error?: string }> => {
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (res.status === 503) {
-          setPersistenceReady(false);
-          setConfigError(String(data.error || 'Authentication database unavailable.'));
-          if (Array.isArray(data.missingEnvVars)) {
-            setMissingEnvVars(data.missingEnvVars.map(String));
-          }
-        }
-        return { success: false, error: data.error || 'Authentication failed.' };
-      }
-      const user = hydrateUser(data.user);
-      setAuthToken(data.token);
+      const profile = await signInWithFirebase(username, password);
+      const user = hydrateUser(profileToUser(profile));
+      const token = auth?.currentUser ? await auth.currentUser.getIdToken() : null;
+      setAuthToken(token);
       setCurrentUser(user);
       setPerspectiveState(null);
       setNeedsSetup(false);
       setPersistenceReady(true);
       setConfigError(null);
       storageService.addAuditLog(user, 'User Login', 'Auth', `${user.name} (${user.role}) signed in.`, 'info');
+      syncAfterAuth(user);
       return { success: true };
-    } catch {
-      return { success: false, error: 'Unable to reach authentication server.' };
+    } catch (err) {
+      return { success: false, error: formatFirebaseAuthError(err) };
     }
   };
 
@@ -164,51 +214,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     password: string;
   }): Promise<{ success: boolean; error?: string }> => {
     try {
-      const res = await fetch('/api/auth/setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (res.status === 409) {
-          setNeedsSetup(false);
-        }
-        if (res.status === 503) {
-          setPersistenceReady(false);
-          setNeedsSetup(false);
-          setConfigError(String(data.error || 'Authentication database unavailable.'));
-          if (Array.isArray(data.missingEnvVars)) {
-            setMissingEnvVars(data.missingEnvVars.map(String));
-          }
-        }
-        return { success: false, error: data.error || 'Administrator setup failed.' };
-      }
-      const user = hydrateUser(data.user);
-      setAuthToken(data.token);
+      const profile = await bootstrapInitialSuperadmin(payload);
+      const user = hydrateUser(profileToUser(profile));
+      const token = auth?.currentUser ? await auth.currentUser.getIdToken() : null;
+      setAuthToken(token);
       setCurrentUser(user);
       setPerspectiveState(null);
       setNeedsSetup(false);
       setPersistenceReady(true);
       setConfigError(null);
-      storageService.addAuditLog(user, 'Initial Admin Setup', 'Auth', `Created permanent Superadmin account "${user.username}".`, 'info');
+      storageService.addAuditLog(
+        user,
+        'Initial Admin Setup',
+        'Auth',
+        `Created permanent Superadmin account "${user.username}" in Firebase.`,
+        'info'
+      );
+      syncAfterAuth(user);
       return { success: true };
-    } catch {
-      return { success: false, error: 'Unable to reach authentication server.' };
+    } catch (err) {
+      const msg = formatFirebaseAuthError(err);
+      if (msg.toLowerCase().includes('already exists')) {
+        setNeedsSetup(false);
+      }
+      return { success: false, error: msg };
     }
   };
 
   const logout = () => {
-    const tokenSnapshot = authToken;
     if (currentUser) {
       storageService.addAuditLog(currentUser, 'User Logout', 'Auth', `${currentUser.name} signed out.`, 'info');
     }
-    // Notify stateless server logout endpoint; never deletes user accounts or setup flags.
-    void fetch('/api/auth/logout', {
-      method: 'POST',
-      headers: tokenSnapshot ? { Authorization: `Bearer ${tokenSnapshot}` } : undefined,
-    }).catch(() => undefined);
-
+    void signOutFromFirebase().catch(() => undefined);
     setCurrentUser(null);
     setAuthToken(null);
     setPerspectiveState(null);

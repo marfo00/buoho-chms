@@ -3,7 +3,9 @@ import { Database, Download, Image as ImageIcon, RefreshCw, Save } from 'lucide-
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { indexedDbService } from '../../services/indexedDbService';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import { isFirebaseConfigured } from '../../lib/firebase';
+import { uploadBrandingLogo } from '../../services/firebaseStorageService';
+import { canSyncFirestore } from '../../services/firestoreService';
 import { compressImageFile } from '../../lib/imageUtils';
 import { AppSettings } from '../../types/chms';
 import { ChurchLogo } from '../common/ChurchLogo';
@@ -31,9 +33,15 @@ export const SystemSettingsView: React.FC = () => {
   const handleLogoUpload = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const dataUrl = await compressImageFile(file, 256, 0.9);
-      setForm((p) => ({ ...p, logoUrl: dataUrl }));
-      notify('Logo loaded — click Save Settings to apply.', 'info');
+      if (canSyncFirestore()) {
+        const uploaded = await uploadBrandingLogo(file);
+        setForm((p) => ({ ...p, logoUrl: uploaded.downloadUrl }));
+        notify('Logo uploaded to Firebase Storage — click Save Settings to apply.', 'info');
+      } else {
+        const dataUrl = await compressImageFile(file, 256, 0.9);
+        setForm((p) => ({ ...p, logoUrl: dataUrl }));
+        notify('Logo loaded locally — click Save Settings to apply.', 'info');
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Logo upload failed.', 'error');
     }
@@ -53,7 +61,7 @@ export const SystemSettingsView: React.FC = () => {
 
   const handleTestDb = async () => {
     setTesting(true);
-    const res = await storageService.testSupabaseConnection();
+    const res = await storageService.testFirebaseConnection();
     setTesting(false);
     setDbStatus(res.message);
     notify(res.message, res.ok ? 'success' : 'info');
@@ -134,7 +142,7 @@ export const SystemSettingsView: React.FC = () => {
               <Database className="w-4 h-4 text-[#12307D]" /> Persistence &amp; Synchronization
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Supabase configured: <strong>{isSupabaseConfigured() ? 'Yes' : 'No (Local Offline Mode)'}</strong> &middot; Queued sync items: <strong className="tabular-nums">{queueCount}</strong>
+              Firebase configured: <strong>{isFirebaseConfigured() ? 'Yes' : 'No (Local Offline Mode)'}</strong> &middot; Queued sync items: <strong className="tabular-nums">{queueCount}</strong>
             </p>
             {dbStatus && <p className="text-xs text-slate-700 mt-1.5">{dbStatus}</p>}
           </div>

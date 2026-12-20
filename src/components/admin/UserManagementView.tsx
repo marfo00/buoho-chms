@@ -2,13 +2,21 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { KeyRound, Lock, Plus, SlidersHorizontal, Unlock, UserCog } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
+import {
+  createManagedUser,
+  formatFirebaseAuthError,
+  listAllUsers,
+  profileToUser,
+  sendResetEmailForAccount,
+  updateManagedUser,
+} from '../../services/firebaseAuthService';
 import { ROLE_LABELS } from '../../lib/permissions';
-import { Role, User } from '../../types/chms';
+import { Permission, Role, User } from '../../types/chms';
 import { Modal } from '../common/Modal';
 import { useToast } from '../common/ToastProvider';
 
 export const UserManagementView: React.FC = () => {
-  const { currentUser, apiFetch } = useAuth();
+  const { currentUser } = useAuth();
   const { notify } = useToast();
 
   const assemblies = storageService.getAssemblies();
@@ -17,7 +25,7 @@ export const UserManagementView: React.FC = () => {
   const [users, setUsers] = useState<Omit<User, 'permissions'>[]>([]);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
-  const [resetResult, setResetResult] = useState<{ username: string; password: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const [form, setForm] = useState({
     name: '',
@@ -33,15 +41,14 @@ export const UserManagementView: React.FC = () => {
   const loadUsers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch('/api/auth/users');
-      if (res.ok) {
-        const data = await res.json();
-        setUsers(data.users || []);
-      }
+      const profiles = await listAllUsers();
+      setUsers(profiles.map(profileToUser));
+    } catch (err) {
+      notify(formatFirebaseAuthError(err), 'error');
     } finally {
       setLoading(false);
     }
-  }, [apiFetch]);
+  }, [notify]);
 
   useEffect(() => {
     void loadUsers();
@@ -49,96 +56,96 @@ export const UserManagementView: React.FC = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const asm = assemblies.find((a) => a.id === form.assemblyId);
-    const res = await apiFetch('/api/auth/users', {
-      method: 'POST',
-      body: JSON.stringify({
+    setSubmitting(true);
+    try {
+      const asm = assemblies.find((a) => a.id === form.assemblyId);
+      const isLocal = form.role === 'local_presiding_elder' || form.role === 'local_secretary';
+      const created = await createManagedUser({
         name: form.name.trim(),
         username: form.username.trim().toLowerCase(),
         email: form.email.trim(),
         phone: form.phone.trim(),
         role: form.role,
         password: form.password,
-        assemblyId: form.role === 'local_presiding_elder' || form.role === 'local_secretary' ? form.assemblyId : undefined,
-        assemblyName: form.role === 'local_presiding_elder' || form.role === 'local_secretary' ? asm?.name : undefined,
+        districtId: currentUser?.districtId || 'dist-buoho',
+        districtName: currentUser?.districtName || 'Buoho District',
+        assemblyId: isLocal ? form.assemblyId : undefined,
+        assemblyName: isLocal ? asm?.name : undefined,
         linkedOfficerId: form.linkedOfficerId || undefined,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      notify(data.error || 'Could not create user.', 'error');
-      return;
+      });
+      storageService.addAuditLog(currentUser, 'User Created', 'Users', `Created Firebase account "${created.username}" (${created.role}).`, 'info');
+      setCreateOpen(false);
+      setForm({ name: '', username: '', email: '', phone: '', role: 'local_secretary', assemblyId: assemblies[0]?.id || '', linkedOfficerId: '', password: '' });
+      notify(`Created user account "${created.username}".`, 'success');
+      await loadUsers();
+    } catch (err) {
+      notify(formatFirebaseAuthError(err), 'error');
+    } finally {
+      setSubmitting(false);
     }
-    storageService.addAuditLog(currentUser, 'User Created', 'Users', `Created account "${data.user.username}" (${data.user.role}).`, 'info');
-    setCreateOpen(false);
-    setForm({ name: '', username: '', email: '', phone: '', role: 'local_secretary', assemblyId: assemblies[0]?.id || '', linkedOfficerId: '', password: '' });
-    notify(`Created user account "${data.user.username}".`, 'success');
-    await loadUsers();
   };
 
   const toggleStatus = async (u: Omit<User, 'permissions'>) => {
     const nextStatus = u.status === 'active' ? 'locked' : 'active';
-    const res = await apiFetch(`/api/auth/users/${u.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: nextStatus }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      notify(data.error || 'Failed updating status.', 'error');
-      return;
+    try {
+      await updateManagedUser(u.id, { status: nextStatus });
+      storageService.addAuditLog(currentUser, 'User Status Changed', 'Users', `${u.username} set to ${nextStatus}.`, 'warning');
+      notify(`Account "${u.username}" is now ${nextStatus}.`, 'success');
+      await loadUsers();
+    } catch (err) {
+      notify(formatFirebaseAuthError(err), 'error');
     }
-    storageService.addAuditLog(currentUser, 'User Status Changed', 'Users', `${u.username} set to ${nextStatus}.`, 'warning');
-    notify(`Account "${u.username}" is now ${nextStatus}.`, 'success');
-    await loadUsers();
   };
 
   const resetPassword = async (u: Omit<User, 'permissions'>) => {
-    const res = await apiFetch(`/api/auth/users/${u.id}/reset-password`, { method: 'POST' });
-    const data = await res.json();
-    if (!res.ok) {
-      notify(data.error || 'Password reset failed.', 'error');
-      return;
+    try {
+      if (!u.email || !u.email.includes('@')) {
+        notify(
+          `Add a real email address for "${u.username}" to send a Firebase password reset link, or reset from Firebase Console → Authentication.`,
+          'info'
+        );
+        return;
+      }
+      await sendResetEmailForAccount(u.email);
+      storageService.addAuditLog(currentUser, 'Password Reset', 'Users', `Sent Firebase password reset email for "${u.username}".`, 'warning');
+      notify(`Password reset email sent to ${u.email}.`, 'success');
+    } catch (err) {
+      notify(formatFirebaseAuthError(err), 'error');
     }
-    storageService.addAuditLog(currentUser, 'Password Reset', 'Users', `Issued server-hashed temporary password for "${u.username}".`, 'warning');
-    setResetResult({ username: data.username, password: data.temporaryPassword });
   };
 
   const toggleFormConfigPermission = async (u: Omit<User, 'permissions'>) => {
-    const current = u.extraPermissions || [];
+    const current: Permission[] = u.extraPermissions || [];
     const hasGrant = current.includes('membership_form.configure');
-    const next = hasGrant
+    const next: Permission[] = hasGrant
       ? current.filter((p) => p !== 'membership_form.configure')
       : [...current, 'membership_form.configure'];
-    const res = await apiFetch(`/api/auth/users/${u.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ extraPermissions: next }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      notify(data.error || 'Could not update permission.', 'error');
-      return;
+    try {
+      await updateManagedUser(u.id, { extraPermissions: next });
+      storageService.addAuditLog(
+        currentUser,
+        hasGrant ? 'Form Config Revoked' : 'Form Config Authorized',
+        'Users',
+        `${hasGrant ? 'Revoked' : 'Granted'} membership form configuration access for "${u.username}".`,
+        'warning'
+      );
+      notify(
+        hasGrant
+          ? `Revoked Form Configuration access for "${u.username}".`
+          : `Authorized "${u.username}" to configure the Membership Registration Form.`,
+        'success'
+      );
+      await loadUsers();
+    } catch (err) {
+      notify(formatFirebaseAuthError(err), 'error');
     }
-    storageService.addAuditLog(
-      currentUser,
-      hasGrant ? 'Form Config Revoked' : 'Form Config Authorized',
-      'Users',
-      `${hasGrant ? 'Revoked' : 'Granted'} membership form configuration access for "${u.username}".`,
-      'warning'
-    );
-    notify(
-      hasGrant
-        ? `Revoked Form Configuration access for "${u.username}".`
-        : `Authorized "${u.username}" to configure the Membership Registration Form.`,
-      'success'
-    );
-    await loadUsers();
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-xs text-slate-500">
-          System user accounts are strictly separate from Church Officer records. All passwords are hashed on the server.
+          System user accounts are managed via Firebase Authentication and Firestore, separate from Church Officer records.
         </p>
         <button type="button" onClick={() => setCreateOpen(true)} className="h-9 px-4 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
           <Plus className="w-3.5 h-3.5 text-[#F8C300]" /> Create Account
@@ -224,6 +231,10 @@ export const UserManagementView: React.FC = () => {
             <input required placeholder="Username *" value={form.username} onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))} className="h-10 px-3 border border-slate-200 rounded-xl" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input type="email" placeholder="Contact Email (optional)" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} className="h-10 px-3 border border-slate-200 rounded-xl" />
+            <input placeholder="Phone (optional)" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} className="h-10 px-3 border border-slate-200 rounded-xl" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <select value={form.role} onChange={(e) => setForm((p) => ({ ...p, role: e.target.value as Role }))} className="h-10 px-3 border border-slate-200 rounded-xl bg-white">
               {(Object.keys(ROLE_LABELS) as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
             </select>
@@ -240,25 +251,11 @@ export const UserManagementView: React.FC = () => {
           </select>
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={() => setCreateOpen(false)} className="h-10 px-4 text-xs font-semibold text-slate-600 cursor-pointer">Cancel</button>
-            <button type="submit" className="h-10 px-5 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl cursor-pointer">Create Account</button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal open={Boolean(resetResult)} onClose={() => setResetResult(null)} title="Temporary Password Issued" maxWidth="sm">
-        {resetResult && (
-          <div className="space-y-3 text-sm">
-            <p className="text-xs text-slate-600">
-              Share this temporary password securely with <strong>{resetResult.username}</strong>. It is now stored hashed on the server and will not be shown again.
-            </p>
-            <div className="p-3 rounded-xl bg-slate-100 font-mono text-sm font-bold text-slate-900 text-center select-all">
-              {resetResult.password}
-            </div>
-            <button type="button" onClick={() => setResetResult(null)} className="w-full h-10 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl cursor-pointer">
-              Done
+            <button type="submit" disabled={submitting} className="h-10 px-5 bg-[#0B1B4F] disabled:opacity-60 text-white text-xs font-semibold rounded-xl cursor-pointer">
+              {submitting ? 'Creating...' : 'Create Account'}
             </button>
           </div>
-        )}
+        </form>
       </Modal>
     </div>
   );
