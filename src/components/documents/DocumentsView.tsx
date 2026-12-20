@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, FileText, FolderOpen, Plus, Trash2, Upload } from 'lucide-react';
+import { Download, FileText, FolderOpen, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { generateTemplatePdf } from '../../services/pdfGenerator';
@@ -10,31 +10,35 @@ import { useToast } from '../common/ToastProvider';
 const MAX_INLINE_FILE_BYTES = 1.5 * 1024 * 1024; // 1.5MB local storage safety limit
 
 export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery = '' }) => {
-  const { currentUser, effectiveAssemblyId, hasPermission } = useAuth();
+  const { currentUser, effectiveAssemblyId, effectiveRole, hasPermission } = useAuth();
   const { notify, confirm } = useToast();
 
+  const isSuperadmin = effectiveRole === 'superadmin';
   const [tab, setTab] = useState<'minutes' | 'files' | 'templates'>('minutes');
   const [minutes, setMinutes] = useState<MinutesRecord[]>(() => storageService.getMinutes());
   const [docs, setDocs] = useState<DocumentRecord[]>(() => storageService.getDocuments());
   const [templates] = useState<ReportTemplate[]>(() => storageService.getReportTemplates());
 
   const [minOpen, setMinOpen] = useState(false);
+  const [editingMinutes, setEditingMinutes] = useState<MinutesRecord | null>(null);
   const [docOpen, setDocOpen] = useState(false);
   const [activeTemplate, setActiveTemplate] = useState<ReportTemplate | null>(null);
   const [templateValues, setTemplateValues] = useState<Record<string, string>>({});
 
   const assemblies = storageService.getAssemblies();
-  const canManage = hasPermission('documents.manage');
+  const canManage = isSuperadmin || hasPermission('documents.manage');
 
   const [minForm, setMinForm] = useState({
     title: '',
     meetingType: 'District Council' as MinutesRecord['meetingType'],
     meetingDate: new Date().toISOString().slice(0, 10),
+    venue: '',
     chairperson: '',
     secretary: currentUser?.name || '',
     agenda: '',
     discussion: '',
     decisions: '',
+    status: 'Draft' as MinutesRecord['status'],
   });
 
   const [docForm, setDocForm] = useState<{
@@ -75,36 +79,105 @@ export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery 
     [docs, effectiveAssemblyId, q]
   );
 
+  const openCreateMinutes = () => {
+    setEditingMinutes(null);
+    setMinForm({
+      title: '',
+      meetingType: 'District Council',
+      meetingDate: new Date().toISOString().slice(0, 10),
+      venue: '',
+      chairperson: '',
+      secretary: currentUser?.name || '',
+      agenda: '',
+      discussion: '',
+      decisions: '',
+      status: 'Draft',
+    });
+    setMinOpen(true);
+  };
+
+  const openEditMinutes = (m: MinutesRecord) => {
+    setEditingMinutes(m);
+    setMinForm({
+      title: m.title,
+      meetingType: m.meetingType,
+      meetingDate: m.meetingDate,
+      venue: m.venue || '',
+      chairperson: m.chairperson,
+      secretary: m.secretary,
+      agenda: m.agenda,
+      discussion: m.discussion,
+      decisions: m.decisions,
+      status: m.status,
+    });
+    setMinOpen(true);
+  };
+
   const handleSaveMinutes = (e: React.FormEvent) => {
     e.preventDefault();
     const asm = effectiveAssemblyId ? assemblies.find((a) => a.id === effectiveAssemblyId) : undefined;
     const now = new Date().toISOString();
+    const nextStatus = isSuperadmin ? minForm.status : (editingMinutes?.status || 'Draft');
     storageService.saveMinutes(
-      {
-        id: `min-${Date.now().toString(36)}`,
-        referenceNumber: `MIN-${now.slice(0, 10).replace(/-/g, '')}-${String(minutes.length + 1).padStart(2, '0')}`,
-        title: minForm.title.trim(),
-        meetingType: minForm.meetingType,
-        meetingDate: minForm.meetingDate,
-        districtId: 'dist-buoho',
-        localAssemblyId: asm?.id,
-        localAssemblyName: asm?.name,
-        chairperson: minForm.chairperson.trim(),
-        secretary: minForm.secretary.trim(),
-        attendees: [],
-        agenda: minForm.agenda.trim(),
-        discussion: minForm.discussion.trim(),
-        decisions: minForm.decisions.trim(),
-        actionItems: [],
-        status: 'Draft',
-        createdAt: now,
-        updatedAt: now,
-      },
+      editingMinutes
+        ? {
+            ...editingMinutes,
+            title: minForm.title.trim(),
+            meetingType: minForm.meetingType,
+            meetingDate: minForm.meetingDate,
+            venue: minForm.venue.trim() || undefined,
+            chairperson: minForm.chairperson.trim(),
+            secretary: minForm.secretary.trim(),
+            agenda: minForm.agenda.trim(),
+            discussion: minForm.discussion.trim(),
+            decisions: minForm.decisions.trim(),
+            status: nextStatus,
+            approvedBy: nextStatus === 'Approved' ? (editingMinutes.approvedBy || currentUser?.name) : undefined,
+            approvedAt: nextStatus === 'Approved' ? (editingMinutes.approvedAt || now) : undefined,
+            updatedAt: now,
+          }
+        : {
+            id: `min-${Date.now().toString(36)}`,
+            referenceNumber: `MIN-${now.slice(0, 10).replace(/-/g, '')}-${String(minutes.length + 1).padStart(2, '0')}`,
+            title: minForm.title.trim(),
+            meetingType: minForm.meetingType,
+            meetingDate: minForm.meetingDate,
+            districtId: 'dist-buoho',
+            localAssemblyId: asm?.id,
+            localAssemblyName: asm?.name,
+            venue: minForm.venue.trim() || undefined,
+            chairperson: minForm.chairperson.trim(),
+            secretary: minForm.secretary.trim(),
+            attendees: [],
+            agenda: minForm.agenda.trim(),
+            discussion: minForm.discussion.trim(),
+            decisions: minForm.decisions.trim(),
+            actionItems: [],
+            status: 'Draft',
+            createdAt: now,
+            updatedAt: now,
+          },
       currentUser
     );
     setMinOpen(false);
-    setMinForm((p) => ({ ...p, title: '', agenda: '', discussion: '', decisions: '' }));
-    notify('Meeting minutes saved.', 'success');
+    setEditingMinutes(null);
+    notify(editingMinutes ? 'Meeting minutes updated.' : 'Meeting minutes saved.', 'success');
+  };
+
+  const handleDeleteMinutes = async (m: MinutesRecord) => {
+    const ok = await confirm({
+      title: 'Delete Meeting Minutes',
+      message: `Permanently delete "${m.title}" (${m.referenceNumber})?`,
+      confirmLabel: 'Delete Minutes',
+      destructive: true,
+    });
+    if (!ok) return;
+    storageService.deleteMinutes(m.id, currentUser);
+    if (editingMinutes?.id === m.id) {
+      setMinOpen(false);
+      setEditingMinutes(null);
+    }
+    notify('Meeting minutes removed.', 'info');
   };
 
   const handleFilePick = (file: File | undefined) => {
@@ -194,7 +267,7 @@ export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery 
 
         <div className="flex gap-2">
           {canManage && tab === 'minutes' && (
-            <button type="button" onClick={() => setMinOpen(true)} className="h-9 px-4 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer">
+            <button type="button" onClick={openCreateMinutes} className="h-9 px-4 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer">
               <Plus className="w-3.5 h-3.5 text-[#F8C300]" /> New Minutes
             </button>
           )}
@@ -217,9 +290,35 @@ export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery 
             <div className="divide-y divide-slate-100">
               {scopedMinutes.map((m) => (
                 <div key={m.id} className="px-5 py-4 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-bold text-slate-900">{m.title}</span>
-                    <span className="text-xs font-mono text-slate-500">{m.meetingDate}</span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-sm font-bold text-slate-900">{m.title}</span>
+                      <span className="ml-2 text-xs font-mono text-slate-500">{m.meetingDate}</span>
+                    </div>
+                    {canManage && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditMinutes(m)}
+                          className="p-1.5 text-slate-500 hover:text-[#12307D] rounded-lg hover:bg-slate-100 cursor-pointer"
+                          title="Edit minutes"
+                          aria-label={`Edit ${m.title}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        {isSuperadmin && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteMinutes(m)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
+                            title="Delete minutes"
+                            aria-label={`Delete ${m.title}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="text-xs text-slate-500">{m.referenceNumber} &middot; {m.meetingType} &middot; Chair: {m.chairperson || '—'} &middot; {m.status}</div>
                   {m.decisions && <p className="text-xs text-slate-700 pt-1"><span className="font-semibold">Decisions:</span> {m.decisions}</p>}
@@ -288,7 +387,12 @@ export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery 
         </div>
       )}
 
-      <Modal open={minOpen} onClose={() => setMinOpen(false)} title="Create Meeting Minutes" maxWidth="xl">
+      <Modal
+        open={minOpen}
+        onClose={() => { setMinOpen(false); setEditingMinutes(null); }}
+        title={editingMinutes ? `Edit ${editingMinutes.referenceNumber}` : 'Create Meeting Minutes'}
+        maxWidth="xl"
+      >
         <form onSubmit={handleSaveMinutes} className="space-y-3 text-sm">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input required placeholder="Meeting Title *" value={minForm.title} onChange={(e) => setMinForm((p) => ({ ...p, title: e.target.value }))} className="h-10 px-3 border border-slate-200 rounded-xl" />
@@ -298,6 +402,7 @@ export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery 
               <option>Local Session</option>
               <option>Secretariat</option>
               <option>Ministry Executive</option>
+              <option>General</option>
             </select>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -305,12 +410,31 @@ export const DocumentsView: React.FC<{ searchQuery?: string }> = ({ searchQuery 
             <input placeholder="Chairperson" value={minForm.chairperson} onChange={(e) => setMinForm((p) => ({ ...p, chairperson: e.target.value }))} className="h-10 px-3 border border-slate-200 rounded-xl" />
             <input placeholder="Secretary" value={minForm.secretary} onChange={(e) => setMinForm((p) => ({ ...p, secretary: e.target.value }))} className="h-10 px-3 border border-slate-200 rounded-xl" />
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input placeholder="Venue (optional)" value={minForm.venue} onChange={(e) => setMinForm((p) => ({ ...p, venue: e.target.value }))} className="h-10 px-3 border border-slate-200 rounded-xl" />
+            {editingMinutes && (
+              <select disabled={!isSuperadmin} value={minForm.status} onChange={(e) => setMinForm((p) => ({ ...p, status: e.target.value as MinutesRecord['status'] }))} className="h-10 px-3 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50">
+                <option value="Draft">Draft</option>
+                <option value="Submitted">Submitted</option>
+                <option value="Approved">Approved</option>
+              </select>
+            )}
+          </div>
           <textarea rows={2} placeholder="Agenda items" value={minForm.agenda} onChange={(e) => setMinForm((p) => ({ ...p, agenda: e.target.value }))} className="w-full p-3 border border-slate-200 rounded-xl" />
           <textarea rows={3} placeholder="Key discussion points" value={minForm.discussion} onChange={(e) => setMinForm((p) => ({ ...p, discussion: e.target.value }))} className="w-full p-3 border border-slate-200 rounded-xl" />
           <textarea rows={2} placeholder="Decisions & resolutions" value={minForm.decisions} onChange={(e) => setMinForm((p) => ({ ...p, decisions: e.target.value }))} className="w-full p-3 border border-slate-200 rounded-xl" />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setMinOpen(false)} className="h-10 px-4 text-xs font-semibold text-slate-600 cursor-pointer">Cancel</button>
-            <button type="submit" className="h-10 px-5 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl cursor-pointer">Save Minutes</button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              {editingMinutes && isSuperadmin && (
+                <button type="button" onClick={() => void handleDeleteMinutes(editingMinutes)} className="h-10 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-xl inline-flex items-center gap-1 cursor-pointer">
+                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                </button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => { setMinOpen(false); setEditingMinutes(null); }} className="h-10 px-4 text-xs font-semibold text-slate-600 cursor-pointer">Cancel</button>
+              <button type="submit" className="h-10 px-5 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl cursor-pointer">{editingMinutes ? 'Save Changes' : 'Save Minutes'}</button>
+            </div>
           </div>
         </form>
       </Modal>

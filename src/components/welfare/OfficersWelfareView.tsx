@@ -1,17 +1,32 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, HeartHandshake, Lock, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, HeartHandshake, Lock, Pencil, Sparkles, Trash2, Unlock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { extractWelfareMessage } from '../../services/welfareExtractor';
 import { generateWelfareEventPdf } from '../../services/pdfGenerator';
 import { SAMPLE_WHATSAPP_TEXT } from '../../data/seedData';
-import { WelfareEvent } from '../../types/chms';
+import { WelfareEvent, WelfareEventType } from '../../types/chms';
+import { Modal } from '../common/Modal';
 import { useToast } from '../common/ToastProvider';
 
-export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ searchQuery = '' }) => {
-  const { currentUser, hasPermission } = useAuth();
-  const { notify } = useToast();
+const WELFARE_TYPES: WelfareEventType[] = [
+  'Retirement',
+  'Bereavement',
+  'Wedding',
+  'Medical Support',
+  'Emergency Support',
+  'Appreciation',
+  'Birthday',
+  'Funeral',
+  'Transfer',
+  'Other',
+];
 
+export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ searchQuery = '' }) => {
+  const { currentUser, effectiveRole, hasPermission } = useAuth();
+  const { notify, confirm } = useToast();
+
+  const isSuperadmin = effectiveRole === 'superadmin';
   const settings = storageService.getSettings();
   const sym = settings.currencySymbol || 'GH₵';
   const officers = storageService.getOfficers();
@@ -20,6 +35,15 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
   const [selectedId, setSelectedId] = useState<string | null>(events[0]?.id || null);
   const [rawText, setRawText] = useState('');
   const [extracting, setExtracting] = useState(false);
+  const [editEventOpen, setEditEventOpen] = useState(false);
+  const [eventForm, setEventForm] = useState({
+    title: '',
+    eventType: 'Other' as WelfareEventType,
+    recipient: '',
+    declaredTotal: '',
+    paymentInfo: '',
+    status: 'Under Review' as WelfareEvent['status'],
+  });
 
   useEffect(() => {
     const reload = () => setEvents(storageService.getWelfareEvents());
@@ -31,6 +55,8 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
     () => events.find((e) => e.id === selectedId) || events[0] || null,
     [events, selectedId]
   );
+
+  const canEditRows = Boolean(selected && (isSuperadmin || selected.status !== 'Locked'));
 
   const handleExtract = async () => {
     if (!rawText.trim()) {
@@ -67,11 +93,73 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
     );
   };
 
+  const openEditEvent = () => {
+    if (!selected) return;
+    setEventForm({
+      title: selected.title,
+      eventType: selected.eventType,
+      recipient: selected.recipient,
+      declaredTotal: selected.declaredTotal !== null ? String(selected.declaredTotal) : '',
+      paymentInfo: selected.paymentInfo,
+      status: selected.status,
+    });
+    setEditEventOpen(true);
+  };
+
+  const handleSaveEventDetails = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    const rawDecl = eventForm.declaredTotal.trim();
+    const declaredTotal = rawDecl === '' ? null : Number(rawDecl);
+    if (declaredTotal !== null && (Number.isNaN(declaredTotal) || declaredTotal < 0)) {
+      notify('Enter a valid declared total or leave blank.', 'error');
+      return;
+    }
+    const calc = selected.contributions.reduce((s, c) => s + (Number(c.amount) || 0), 0);
+    const diff = declaredTotal !== null ? Number((calc - declaredTotal).toFixed(2)) : 0;
+    const reconciled = declaredTotal !== null && Math.abs(diff) < 0.01;
+    const nextStatus = isSuperadmin ? eventForm.status : selected.status;
+    storageService.saveWelfareEvent(
+      {
+        ...selected,
+        title: eventForm.title.trim() || selected.title,
+        eventType: eventForm.eventType,
+        recipient: eventForm.recipient.trim(),
+        declaredTotal,
+        calculatedTotal: calc,
+        difference: diff,
+        reconciled,
+        paymentInfo: eventForm.paymentInfo.trim(),
+        status: nextStatus,
+        lockedAt: nextStatus === 'Locked' ? (selected.lockedAt || new Date().toISOString()) : undefined,
+        lockedBy: nextStatus === 'Locked' ? (selected.lockedBy || currentUser?.name) : undefined,
+      },
+      currentUser
+    );
+    setEditEventOpen(false);
+    notify('Welfare event details updated.', 'success');
+  };
+
+  const handleDeleteEvent = async () => {
+    if (!selected) return;
+    const ok = await confirm({
+      title: 'Delete Welfare Event',
+      message: `Permanently delete "${selected.title}" and all ${selected.contributions.length} contribution row(s)?`,
+      confirmLabel: 'Delete Event',
+      destructive: true,
+    });
+    if (!ok) return;
+    storageService.deleteWelfareEvent(selected.id, currentUser);
+    setEditEventOpen(false);
+    setSelectedId(null);
+    notify(`Deleted welfare event "${selected.title}".`, 'info');
+  };
+
   const updateContribution = (
     contribId: string,
     patch: Partial<WelfareEvent['contributions'][number]>
   ) => {
-    if (!selected || selected.status === 'Locked') return;
+    if (!selected || (!isSuperadmin && selected.status === 'Locked')) return;
     const nextContribs = selected.contributions.map((c) => (c.id === contribId ? { ...c, ...patch } : c));
     const calc = nextContribs.reduce((s, c) => s + (Number(c.amount) || 0), 0);
     const diff = selected.declaredTotal !== null ? Number((calc - selected.declaredTotal).toFixed(2)) : 0;
@@ -88,8 +176,8 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
       {
         ...selected,
         status,
-        lockedAt: status === 'Locked' ? new Date().toISOString() : selected.lockedAt,
-        lockedBy: status === 'Locked' ? currentUser?.name : selected.lockedBy,
+        lockedAt: status === 'Locked' ? new Date().toISOString() : status === 'Under Review' || status === 'Draft' ? undefined : selected.lockedAt,
+        lockedBy: status === 'Locked' ? currentUser?.name : status === 'Under Review' || status === 'Draft' ? undefined : selected.lockedBy,
       },
       currentUser
     );
@@ -186,6 +274,11 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
                 <button type="button" onClick={() => generateWelfareEventPdf(selected)} className="h-8 px-3 bg-white border border-slate-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer">
                   <Download className="w-3.5 h-3.5" /> PDF
                 </button>
+                {(isSuperadmin || (hasPermission('welfare.create') && selected.status !== 'Locked')) && (
+                  <button type="button" onClick={openEditEvent} className="h-8 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer">
+                    <Pencil className="w-3.5 h-3.5" /> Edit Details
+                  </button>
+                )}
                 {hasPermission('welfare.verify') && selected.status !== 'Verified' && selected.status !== 'Locked' && (
                   <button type="button" onClick={() => setStatus('Verified')} className="h-8 px-3 bg-emerald-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Mark Verified
@@ -194,6 +287,16 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
                 {hasPermission('welfare.verify') && selected.status === 'Verified' && (
                   <button type="button" onClick={() => setStatus('Locked')} className="h-8 px-3 bg-[#0B1B4F] text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer">
                     <Lock className="w-3.5 h-3.5" /> Lock
+                  </button>
+                )}
+                {isSuperadmin && selected.status === 'Locked' && (
+                  <button type="button" onClick={() => setStatus('Under Review')} className="h-8 px-3 bg-amber-600 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer">
+                    <Unlock className="w-3.5 h-3.5" /> Unlock
+                  </button>
+                )}
+                {isSuperadmin && (
+                  <button type="button" onClick={() => void handleDeleteEvent()} className="h-8 px-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer" title="Delete event">
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
@@ -233,7 +336,7 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
                     <tr key={c.id}>
                       <td className="px-4 py-2.5">
                         <input
-                          disabled={selected.status === 'Locked'}
+                          disabled={!canEditRows}
                           value={c.contributorName}
                           onChange={(e) => updateContribution(c.id, { contributorName: e.target.value })}
                           className="w-full bg-transparent border-b border-transparent focus:border-[#12307D] focus:outline-none font-medium text-slate-900"
@@ -249,7 +352,7 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
                           <span className="text-slate-500 italic">Joint entry (unsplit)</span>
                         ) : (
                           <select
-                            disabled={selected.status === 'Locked'}
+                            disabled={!canEditRows}
                             value={c.matchedOfficerId || ''}
                             onChange={(e) => {
                               const off = officers.find((o) => o.id === e.target.value);
@@ -269,7 +372,7 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
                       </td>
                       <td className="px-3 py-2.5 text-right">
                         <input
-                          disabled={selected.status === 'Locked'}
+                          disabled={!canEditRows}
                           type="number"
                           min={0}
                           value={c.amount}
@@ -280,7 +383,7 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
                       <td className="px-4 py-2.5">
                         <button
                           type="button"
-                          disabled={selected.status === 'Locked'}
+                          disabled={!canEditRows}
                           onClick={() =>
                             updateContribution(c.id, {
                               paymentStatus: c.paymentStatus === 'Received & Verified' ? 'Declared' : 'Received & Verified',
@@ -299,6 +402,60 @@ export const OfficersWelfareView: React.FC<{ searchQuery?: string }> = ({ search
           </div>
         )}
       </div>
+
+      {/* Edit Welfare Event Details Modal */}
+      <Modal open={editEventOpen} onClose={() => setEditEventOpen(false)} title="Edit Welfare Event Details" maxWidth="md">
+        <form onSubmit={handleSaveEventDetails} className="space-y-3 text-sm">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Event Title</label>
+            <input required value={eventForm.title} onChange={(e) => setEventForm((p) => ({ ...p, title: e.target.value }))} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Event Type</label>
+              <select value={eventForm.eventType} onChange={(e) => setEventForm((p) => ({ ...p, eventType: e.target.value as WelfareEventType }))} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white">
+                {WELFARE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Declared Total ({sym})</label>
+              <input type="number" step="0.01" min="0" placeholder="Leave blank if undeclared" value={eventForm.declaredTotal} onChange={(e) => setEventForm((p) => ({ ...p, declaredTotal: e.target.value }))} className="w-full h-10 px-3 border border-slate-200 rounded-xl tabular-nums" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Recipient</label>
+            <input value={eventForm.recipient} onChange={(e) => setEventForm((p) => ({ ...p, recipient: e.target.value }))} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Payment Info</label>
+            <input value={eventForm.paymentInfo} onChange={(e) => setEventForm((p) => ({ ...p, paymentInfo: e.target.value }))} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+          </div>
+          {isSuperadmin && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Status (Superadmin Override)</label>
+              <select value={eventForm.status} onChange={(e) => setEventForm((p) => ({ ...p, status: e.target.value as WelfareEvent['status'] }))} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white">
+                <option value="Draft">Draft</option>
+                <option value="Under Review">Under Review</option>
+                <option value="Verified">Verified</option>
+                <option value="Locked">Locked</option>
+              </select>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div>
+              {isSuperadmin && (
+                <button type="button" onClick={() => void handleDeleteEvent()} className="h-10 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-xl inline-flex items-center gap-1 cursor-pointer">
+                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                </button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setEditEventOpen(false)} className="h-10 px-4 text-xs font-semibold text-slate-600 cursor-pointer">Cancel</button>
+              <button type="submit" className="h-10 px-5 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl cursor-pointer">Save Changes</button>
+            </div>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

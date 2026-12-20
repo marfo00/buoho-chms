@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Home, MapPin, Plus, Users, CheckCircle2, Lock, ExternalLink } from 'lucide-react';
+import { Home, MapPin, Plus, Users, CheckCircle2, Lock, ExternalLink, Edit3, Trash2, Crosshair } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
-import { Household, HouseholdMemberLink, Member } from '../../types/chms';
+import { Household, HouseholdMemberLink, Member, VerificationStatus } from '../../types/chms';
 import { Modal } from '../common/Modal';
 import { PersonAvatar } from '../common/PersonAvatar';
 import { useToast } from '../common/ToastProvider';
@@ -11,8 +11,10 @@ export const HouseholdsDirectoryView: React.FC<{
   searchQuery?: string;
   onNavigate?: (tab: string) => void;
 }> = ({ searchQuery = '', onNavigate }) => {
-  const { currentUser, effectiveAssemblyId, hasPermission } = useAuth();
-  const { notify } = useToast();
+  const { currentUser, effectiveAssemblyId, effectiveRole, hasPermission } = useAuth();
+  const { notify, confirm } = useToast();
+  const isSuperadmin = effectiveRole === 'superadmin';
+  const canEdit = isSuperadmin || hasPermission('households.edit');
 
   const [households, setHouseholds] = useState<Household[]>(() => storageService.getHouseholds());
   const [members, setMembers] = useState<Member[]>(() => storageService.getMembers());
@@ -20,9 +22,13 @@ export const HouseholdsDirectoryView: React.FC<{
   const [assemblyFilter, setAssemblyFilter] = useState(effectiveAssemblyId || 'all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedHousehold, setSelectedHousehold] = useState<Household | null>(null);
+  const [editMode, setEditMode] = useState(false);
+  const [editForm, setEditForm] = useState<Household | null>(null);
+  const [gpsLat, setGpsLat] = useState('');
+  const [gpsLng, setGpsLng] = useState('');
 
   const assemblies = storageService.getAssemblies();
-  const canViewGps = hasPermission('households.gps');
+  const canViewGps = isSuperadmin || hasPermission('households.gps');
 
   useEffect(() => {
     const reload = () => {
@@ -48,6 +54,87 @@ export const HouseholdsDirectoryView: React.FC<{
     });
   }, [households, effectiveAssemblyId, assemblyFilter, statusFilter, searchQuery]);
 
+  const openHousehold = (h: Household, startEdit = false) => {
+    setSelectedHousehold(h);
+    setEditForm({ ...h });
+    setGpsLat(h.gps ? String(h.gps.latitude) : '');
+    setGpsLng(h.gps ? String(h.gps.longitude) : '');
+    setEditMode(startEdit && canEdit);
+  };
+
+  const captureGps = () => {
+    if (!navigator.geolocation) {
+      notify('GPS not available on this device.', 'error');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsLat(String(Number(pos.coords.latitude.toFixed(6))));
+        setGpsLng(String(Number(pos.coords.longitude.toFixed(6))));
+        notify('Updated GPS coordinates.', 'success');
+      },
+      () => notify('GPS permission denied or unavailable.', 'error'),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editForm || !editForm.name.trim()) {
+      notify('Household name is required.', 'error');
+      return;
+    }
+    const asm = assemblies.find((a) => a.id === editForm.localAssemblyId);
+    const latNum = gpsLat.trim() !== '' ? Number(gpsLat) : NaN;
+    const lngNum = gpsLng.trim() !== '' ? Number(gpsLng) : NaN;
+    const gps =
+      !Number.isNaN(latNum) && !Number.isNaN(lngNum)
+        ? {
+            latitude: latNum,
+            longitude: lngNum,
+            accuracy: editForm.gps?.accuracy,
+            capturedAt: editForm.gps?.capturedAt || new Date().toISOString(),
+          }
+        : undefined;
+
+    const updated: Household = {
+      ...editForm,
+      name: editForm.name.trim(),
+      householdCode: editForm.householdCode.trim(),
+      community: editForm.community.trim(),
+      residentialAddress: editForm.residentialAddress.trim(),
+      digitalAddress: editForm.digitalAddress?.trim() || undefined,
+      landmark: editForm.landmark?.trim() || undefined,
+      directions: editForm.directions?.trim() || undefined,
+      headName: editForm.headName?.trim() || undefined,
+      primaryPhone: editForm.primaryPhone?.trim() || undefined,
+      notes: editForm.notes?.trim() || undefined,
+      localAssemblyName: asm?.name || editForm.localAssemblyName,
+      gps,
+      verificationIssues: editForm.verificationStatus === 'Verified' ? undefined : editForm.verificationIssues,
+    };
+    storageService.saveHousehold(updated, currentUser);
+    setSelectedHousehold(updated);
+    setEditForm(updated);
+    setEditMode(false);
+    notify(`Saved changes to ${updated.name}.`, 'success');
+  };
+
+  const handleDeleteHousehold = async (h: Household) => {
+    const ok = await confirm({
+      title: 'Delete Household',
+      message: `Remove "${h.name}" (${h.householdCode})? Linked member profiles will remain in the Members Directory but will be unlinked.`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    storageService.deleteHousehold(h.id, currentUser);
+    setSelectedHousehold(null);
+    setEditForm(null);
+    setEditMode(false);
+    notify(`Deleted household ${h.name}.`, 'info');
+  };
+
   const markVerified = (h: Household) => {
     const updated: Household = {
       ...h,
@@ -56,6 +143,7 @@ export const HouseholdsDirectoryView: React.FC<{
     };
     storageService.saveHousehold(updated, currentUser);
     setSelectedHousehold(updated);
+    setEditForm(updated);
     notify(`Marked ${h.name} as Verified.`, 'success');
   };
 
@@ -141,6 +229,7 @@ export const HouseholdsDirectoryView: React.FC<{
                   <th className="text-left px-4 py-3 font-semibold">GPS</th>
                   <th className="text-left px-4 py-3 font-semibold">Verification</th>
                   <th className="text-left px-5 py-3 font-semibold">Sync</th>
+                  {canEdit && <th className="text-right px-5 py-3 font-semibold">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -149,7 +238,7 @@ export const HouseholdsDirectoryView: React.FC<{
                   return (
                     <tr
                       key={h.id}
-                      onClick={() => setSelectedHousehold(h)}
+                      onClick={() => openHousehold(h, false)}
                       className="hover:bg-slate-50 cursor-pointer"
                     >
                       <td className="px-5 py-3">
@@ -178,6 +267,17 @@ export const HouseholdsDirectoryView: React.FC<{
                       <td className="px-5 py-3 text-xs text-slate-500">
                         {h.syncStatus === 'synced' ? 'Synced' : h.syncStatus === 'pending_sync' ? 'Pending' : 'Local'}
                       </td>
+                      {canEdit && (
+                        <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => openHousehold(h, true)}
+                            className="h-7 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" /> Edit
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -187,26 +287,70 @@ export const HouseholdsDirectoryView: React.FC<{
         )}
       </div>
 
-      {/* Household Detail Modal */}
+      {/* Household Detail / Edit Modal */}
       <Modal
-        open={Boolean(selectedHousehold)}
-        onClose={() => setSelectedHousehold(null)}
-        title={selectedHousehold?.name || 'Household'}
+        open={Boolean(selectedHousehold && editForm)}
+        onClose={() => { setSelectedHousehold(null); setEditForm(null); setEditMode(false); }}
+        title={editMode ? `Edit: ${selectedHousehold?.name || 'Household'}` : (selectedHousehold?.name || 'Household')}
         subtitle={selectedHousehold ? `${selectedHousehold.householdCode} · ${selectedHousehold.localAssemblyName}` : ''}
         maxWidth="2xl"
         footer={
-          selectedHousehold && hasPermission('households.edit') && selectedHousehold.verificationStatus !== 'Verified' ? (
-            <button
-              type="button"
-              onClick={() => markVerified(selectedHousehold)}
-              className="h-9 px-4 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" /> Mark Verified
-            </button>
+          selectedHousehold && editForm ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+              <div>
+                {isSuperadmin && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteHousehold(selectedHousehold)}
+                    className="h-9 px-3.5 text-rose-700 hover:bg-rose-50 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {!editMode && canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => setEditMode(true)}
+                    className="h-9 px-4 bg-[#0B1B4F] hover:bg-[#12307D] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Edit Household
+                  </button>
+                )}
+                {!editMode && canEdit && selectedHousehold.verificationStatus !== 'Verified' && (
+                  <button
+                    type="button"
+                    onClick={() => markVerified(selectedHousehold)}
+                    className="h-9 px-4 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Mark Verified
+                  </button>
+                )}
+                {editMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => { openHousehold(selectedHousehold, false); }}
+                      className="h-9 px-3.5 text-xs font-semibold text-slate-600 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      form="edit-household-form"
+                      className="h-9 px-4 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Save Changes
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           ) : undefined
         }
       >
-        {selectedHousehold && (
+        {selectedHousehold && editForm && !editMode && (
           <div className="space-y-5 text-sm">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
@@ -215,6 +359,7 @@ export const HouseholdsDirectoryView: React.FC<{
                 {selectedHousehold.residentialAddress && <div className="text-slate-700">{selectedHousehold.residentialAddress}</div>}
                 {selectedHousehold.digitalAddress && <div className="font-mono text-slate-600 mt-0.5">{selectedHousehold.digitalAddress}</div>}
                 {selectedHousehold.landmark && <div className="text-slate-600 mt-1">Landmark: {selectedHousehold.landmark}</div>}
+                {selectedHousehold.headName && <div className="text-slate-700 mt-1">Head: {selectedHousehold.headName}{selectedHousehold.primaryPhone ? ` (${selectedHousehold.primaryPhone})` : ''}</div>}
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
@@ -246,6 +391,13 @@ export const HouseholdsDirectoryView: React.FC<{
                 )}
               </div>
             </div>
+
+            {selectedHousehold.notes && (
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-700">
+                <div className="font-semibold text-slate-500 mb-0.5">Notes</div>
+                {selectedHousehold.notes}
+              </div>
+            )}
 
             {selectedHousehold.verificationIssues && selectedHousehold.verificationIssues.length > 0 && (
               <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
@@ -282,6 +434,89 @@ export const HouseholdsDirectoryView: React.FC<{
               )}
             </div>
           </div>
+        )}
+
+        {selectedHousehold && editForm && editMode && (
+          <form id="edit-household-form" onSubmit={handleSaveEdit} className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Household Name *</label>
+                <input required value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Household Code</label>
+                <input value={editForm.householdCode} onChange={(e) => setEditForm({ ...editForm, householdCode: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl font-mono" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Local Assembly</label>
+                <select disabled={!isSuperadmin && Boolean(effectiveAssemblyId)} value={editForm.localAssemblyId} onChange={(e) => setEditForm({ ...editForm, localAssemblyId: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50">
+                  {assemblies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Verification Status</label>
+                <select value={editForm.verificationStatus} onChange={(e) => setEditForm({ ...editForm, verificationStatus: e.target.value as VerificationStatus })} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white">
+                  <option value="Verified">Verified</option>
+                  <option value="Pending Verification">Pending Verification</option>
+                  <option value="Unverified">Unverified</option>
+                  <option value="Incomplete">Incomplete</option>
+                  <option value="Archived">Archived</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Head of Household</label>
+                <input value={editForm.headName || ''} onChange={(e) => setEditForm({ ...editForm, headName: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Primary Phone</label>
+                <input value={editForm.primaryPhone || ''} onChange={(e) => setEditForm({ ...editForm, primaryPhone: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl font-mono" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Community / Area</label>
+                <input value={editForm.community} onChange={(e) => setEditForm({ ...editForm, community: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Digital Address (GhanaPost)</label>
+                <input value={editForm.digitalAddress || ''} onChange={(e) => setEditForm({ ...editForm, digitalAddress: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl font-mono" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Residential Address</label>
+                <input value={editForm.residentialAddress} onChange={(e) => setEditForm({ ...editForm, residentialAddress: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Landmark</label>
+                <input value={editForm.landmark || ''} onChange={(e) => setEditForm({ ...editForm, landmark: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+            </div>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-700">GPS Coordinates (Optional)</span>
+                <button type="button" onClick={captureGps} className="inline-flex items-center gap-1 text-[#12307D] font-semibold cursor-pointer">
+                  <Crosshair className="w-3.5 h-3.5" /> Capture Current
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input placeholder="Latitude" value={gpsLat} onChange={(e) => setGpsLat(e.target.value)} className="h-9 px-3 border border-slate-200 rounded-lg bg-white font-mono" />
+                <input placeholder="Longitude" value={gpsLng} onChange={(e) => setGpsLng(e.target.value)} className="h-9 px-3 border border-slate-200 rounded-lg bg-white font-mono" />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Directions</label>
+              <input value={editForm.directions || ''} onChange={(e) => setEditForm({ ...editForm, directions: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Notes</label>
+              <textarea rows={2} value={editForm.notes || ''} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} className="w-full p-3 border border-slate-200 rounded-xl" />
+            </div>
+          </form>
         )}
       </Modal>
     </div>

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Camera, Plus, Users, Trash2 } from 'lucide-react';
+import { Camera, Edit3, Plus, Users, Trash2, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
-import { AgeClass, Member, MembershipStatus } from '../../types/chms';
+import { AgeClass, Member, MembershipStatus, VerificationStatus } from '../../types/chms';
 import { Modal } from '../common/Modal';
 import { PersonAvatar } from '../common/PersonAvatar';
 import { compressImageFile } from '../../lib/imageUtils';
@@ -11,14 +11,19 @@ import { useToast } from '../common/ToastProvider';
 const PAGE_SIZE = 25;
 
 export const MembersDirectoryView: React.FC<{ searchQuery?: string }> = ({ searchQuery = '' }) => {
-  const { currentUser, effectiveAssemblyId, hasPermission } = useAuth();
+  const { currentUser, effectiveAssemblyId, effectiveRole, hasPermission } = useAuth();
   const { notify, confirm } = useToast();
+  const isSuperadmin = effectiveRole === 'superadmin';
+  const canEdit = isSuperadmin || hasPermission('members.edit');
+  const canDelete = isSuperadmin || hasPermission('members.delete');
 
   const [members, setMembers] = useState<Member[]>(() => storageService.getMembers());
   const [assemblyFilter, setAssemblyFilter] = useState(effectiveAssemblyId || 'all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Member | null>(null);
+  const [editMode, setEditMode] = useState(false);
+  const [editForm, setEditForm] = useState<Member | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   const assemblies = storageService.getAssemblies();
@@ -113,6 +118,40 @@ export const MembersDirectoryView: React.FC<{ searchQuery?: string }> = ({ searc
     notify(`Added ${member.fullName}.`, 'success');
   };
 
+  const openMember = (m: Member, startEditing = false) => {
+    setSelected(m);
+    setEditForm({ ...m });
+    setEditMode(startEditing && canEdit);
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editForm || !editForm.fullName.trim()) {
+      notify('Full name is required.', 'error');
+      return;
+    }
+    const asm = assemblies.find((a) => a.id === editForm.localAssemblyId);
+    const updated: Member = {
+      ...editForm,
+      fullName: editForm.fullName.trim(),
+      phone: editForm.phone.trim(),
+      email: editForm.email?.trim() || undefined,
+      address: editForm.address.trim(),
+      occupation: editForm.occupation?.trim() || undefined,
+      educationLevel: editForm.educationLevel?.trim() || undefined,
+      maritalStatus: editForm.maritalStatus?.trim() || undefined,
+      emergencyContactName: editForm.emergencyContactName?.trim() || undefined,
+      emergencyContactPhone: editForm.emergencyContactPhone?.trim() || undefined,
+      pastoralNotes: editForm.pastoralNotes?.trim() || undefined,
+      localAssemblyName: asm?.name || editForm.localAssemblyName,
+    };
+    storageService.updateMember(updated, currentUser);
+    setSelected(updated);
+    setEditForm(updated);
+    setEditMode(false);
+    notify(`Saved changes to ${updated.fullName}.`, 'success');
+  };
+
   const handlePhotoChange = async (file: File | undefined, isNew: boolean) => {
     if (!file) return;
     try {
@@ -120,9 +159,10 @@ export const MembersDirectoryView: React.FC<{ searchQuery?: string }> = ({ searc
       if (isNew) {
         setDraft((p) => ({ ...p, photoUrl: url }));
       } else if (selected) {
-        const updated = { ...selected, photoUrl: url };
+        const updated = { ...(editForm || selected), photoUrl: url };
         storageService.updateMember(updated, currentUser);
         setSelected(updated);
+        setEditForm(updated);
       }
       notify('Photo updated.', 'success');
     } catch (err) {
@@ -140,6 +180,8 @@ export const MembersDirectoryView: React.FC<{ searchQuery?: string }> = ({ searc
     if (!ok) return;
     storageService.deleteMember(m.id, currentUser);
     setSelected(null);
+    setEditForm(null);
+    setEditMode(false);
     notify(`Removed ${m.fullName}.`, 'info');
   };
 
@@ -211,11 +253,12 @@ export const MembersDirectoryView: React.FC<{ searchQuery?: string }> = ({ searc
                     <th className="text-left px-4 py-3 font-semibold">Age Group</th>
                     <th className="text-left px-4 py-3 font-semibold">Status</th>
                     <th className="text-left px-5 py-3 font-semibold">Verification</th>
+                    {canEdit && <th className="text-right px-5 py-3 font-semibold">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {paged.map((m) => (
-                    <tr key={m.id} onClick={() => setSelected(m)} className="hover:bg-slate-50 cursor-pointer">
+                    <tr key={m.id} onClick={() => openMember(m, false)} className="hover:bg-slate-50 cursor-pointer">
                       <td className="px-5 py-3">
                         <div className="flex items-center gap-2.5">
                           <PersonAvatar name={m.fullName} photoUrl={m.photoUrl} size="sm" />
@@ -230,6 +273,17 @@ export const MembersDirectoryView: React.FC<{ searchQuery?: string }> = ({ searc
                       <td className="px-4 py-3 text-xs text-slate-700">{m.ageClass}</td>
                       <td className="px-4 py-3 text-xs font-medium text-slate-800">{m.membershipStatus}</td>
                       <td className="px-5 py-3 text-xs text-slate-500">{m.verificationStatus}</td>
+                      {canEdit && (
+                        <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => openMember(m, true)}
+                            className="h-7 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" /> Edit
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -350,26 +404,61 @@ export const MembersDirectoryView: React.FC<{ searchQuery?: string }> = ({ searc
         </form>
       </Modal>
 
-      {/* Member Detail Modal */}
+      {/* Member Detail / Edit Modal */}
       <Modal
-        open={Boolean(selected)}
-        onClose={() => setSelected(null)}
-        title={selected?.fullName || 'Member Profile'}
+        open={Boolean(selected && editForm)}
+        onClose={() => { setSelected(null); setEditForm(null); setEditMode(false); }}
+        title={editMode ? `Edit: ${selected?.fullName || 'Member'}` : (selected?.fullName || 'Member Profile')}
         subtitle={selected ? `${selected.localAssemblyName} · ${selected.membershipStatus}` : ''}
-        maxWidth="lg"
+        maxWidth="xl"
         footer={
-          selected && hasPermission('members.delete') ? (
-            <button
-              type="button"
-              onClick={() => void handleDelete(selected)}
-              className="h-9 px-3.5 text-rose-700 hover:bg-rose-50 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Remove
-            </button>
+          selected && editForm ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+              <div>
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(selected)}
+                    className="h-9 px-3.5 text-rose-700 hover:bg-rose-50 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Remove
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {canEdit && !editMode && (
+                  <button
+                    type="button"
+                    onClick={() => setEditMode(true)}
+                    className="h-9 px-4 bg-[#0B1B4F] hover:bg-[#12307D] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Edit Member
+                  </button>
+                )}
+                {canEdit && editMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => { setEditForm({ ...selected }); setEditMode(false); }}
+                      className="h-9 px-3.5 text-xs font-semibold text-slate-600 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      form="edit-member-form"
+                      className="h-9 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Save Changes
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           ) : undefined
         }
       >
-        {selected && (
+        {selected && editForm && !editMode && (
           <div className="space-y-4 text-sm">
             <div className="flex items-center gap-4">
               <PersonAvatar name={selected.fullName} photoUrl={selected.photoUrl} size="xl" />
@@ -377,7 +466,7 @@ export const MembersDirectoryView: React.FC<{ searchQuery?: string }> = ({ searc
                 <div className="text-xs text-slate-500">
                   {selected.gender || 'Unspecified'} &middot; {selected.ageClass} &middot; {selected.verificationStatus}
                 </div>
-                {hasPermission('members.edit') && (
+                {canEdit && (
                   <label className="cursor-pointer inline-flex items-center gap-1.5 h-8 px-3 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-semibold text-slate-700">
                     <Camera className="w-3.5 h-3.5" /> Update Photo
                     <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void handlePhotoChange(e.target.files?.[0], false)} />
@@ -385,17 +474,149 @@ export const MembersDirectoryView: React.FC<{ searchQuery?: string }> = ({ searc
                 )}
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3 text-xs border-t border-slate-100 pt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-t border-slate-100 pt-4">
               <div><span className="text-slate-500">Phone:</span> <span className="font-mono text-slate-900">{selected.phone || '—'}</span></div>
+              <div><span className="text-slate-500">Email:</span> <span className="text-slate-900">{selected.email || '—'}</span></div>
               <div><span className="text-slate-500">DOB:</span> <span className="text-slate-900">{selected.dateOfBirth || '—'}</span></div>
+              <div><span className="text-slate-500">Marital Status:</span> <span className="text-slate-900">{selected.maritalStatus || '—'}</span></div>
               <div><span className="text-slate-500">Address:</span> <span className="text-slate-900">{selected.address || '—'}</span></div>
               <div><span className="text-slate-500">Occupation:</span> <span className="text-slate-900">{selected.occupation || '—'}</span></div>
+              <div><span className="text-slate-500">Education:</span> <span className="text-slate-900">{selected.educationLevel || '—'}</span></div>
+              <div><span className="text-slate-500">Emergency Contact:</span> <span className="text-slate-900">{selected.emergencyContactName ? `${selected.emergencyContactName}${selected.emergencyContactPhone ? ` (${selected.emergencyContactPhone})` : ''}` : '—'}</span></div>
               <div><span className="text-slate-500">Water Baptized:</span> <span className="text-slate-900">{selected.waterBaptized ? 'Yes' : 'No'}</span></div>
               <div><span className="text-slate-500">Holy Spirit:</span> <span className="text-slate-900">{selected.holyGhostBaptized ? 'Yes' : 'No'}</span></div>
               <div><span className="text-slate-500">Communicant:</span> <span className="text-slate-900">{selected.communicant ? 'Yes' : 'No'}</span></div>
               <div><span className="text-slate-500">Last Visited:</span> <span className="text-slate-900">{selected.lastVisited || 'Never recorded'}</span></div>
+              {selected.pastoralNotes && (
+                <div className="sm:col-span-2 p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <span className="text-slate-500 font-semibold block mb-0.5">Pastoral Notes</span>
+                  <span className="text-slate-800">{selected.pastoralNotes}</span>
+                </div>
+              )}
             </div>
           </div>
+        )}
+
+        {selected && editForm && editMode && (
+          <form id="edit-member-form" onSubmit={handleSaveEdit} className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Full Name *</label>
+                <input required value={editForm.fullName} onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Local Assembly</label>
+                <select
+                  disabled={!isSuperadmin && Boolean(effectiveAssemblyId)}
+                  value={editForm.localAssemblyId}
+                  onChange={(e) => setEditForm({ ...editForm, localAssemblyId: e.target.value })}
+                  className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50"
+                >
+                  {assemblies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Phone</label>
+                <input value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl font-mono" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Email</label>
+                <input type="email" value={editForm.email || ''} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Date of Birth</label>
+                <input type="date" value={editForm.dateOfBirth || ''} onChange={(e) => setEditForm({ ...editForm, dateOfBirth: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Gender</label>
+                <select value={editForm.gender || 'Unknown'} onChange={(e) => setEditForm({ ...editForm, gender: e.target.value as 'Male' | 'Female' | 'Unknown' })} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white">
+                  <option value="Unknown">Not specified</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Age Group</label>
+                <select value={editForm.ageClass} onChange={(e) => setEditForm({ ...editForm, ageClass: e.target.value as AgeClass })} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white">
+                  <option value="Adult">Adult</option>
+                  <option value="Teen">Teen</option>
+                  <option value="Child">Child</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Membership Status</label>
+                <select value={editForm.membershipStatus} onChange={(e) => setEditForm({ ...editForm, membershipStatus: e.target.value as MembershipStatus })} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white">
+                  <option value="Full Member">Full Member</option>
+                  <option value="New Convert">New Convert</option>
+                  <option value="Transferred In">Transferred In</option>
+                  <option value="Transferred Out">Transferred Out</option>
+                  <option value="Visitor">Visitor</option>
+                  <option value="Inactive">Inactive</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Address / Community</label>
+                <input value={editForm.address} onChange={(e) => setEditForm({ ...editForm, address: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Occupation</label>
+                <input value={editForm.occupation || ''} onChange={(e) => setEditForm({ ...editForm, occupation: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Education Level</label>
+                <input value={editForm.educationLevel || ''} onChange={(e) => setEditForm({ ...editForm, educationLevel: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Marital Status</label>
+                <input value={editForm.maritalStatus || ''} onChange={(e) => setEditForm({ ...editForm, maritalStatus: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Verification Status</label>
+                <select value={editForm.verificationStatus} onChange={(e) => setEditForm({ ...editForm, verificationStatus: e.target.value as VerificationStatus })} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white">
+                  <option value="Verified">Verified</option>
+                  <option value="Pending Verification">Pending Verification</option>
+                  <option value="Unverified">Unverified</option>
+                  <option value="Incomplete">Incomplete</option>
+                  <option value="Archived">Archived</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Emergency Contact Name</label>
+                <input value={editForm.emergencyContactName || ''} onChange={(e) => setEditForm({ ...editForm, emergencyContactName: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Emergency Contact Phone</label>
+                <input value={editForm.emergencyContactPhone || ''} onChange={(e) => setEditForm({ ...editForm, emergencyContactPhone: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl font-mono" />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-4 pt-1">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={editForm.waterBaptized} onChange={(e) => setEditForm({ ...editForm, waterBaptized: e.target.checked })} /> Water Baptized</label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={editForm.holyGhostBaptized} onChange={(e) => setEditForm({ ...editForm, holyGhostBaptized: e.target.checked })} /> Holy Spirit Baptized</label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={editForm.communicant} onChange={(e) => setEditForm({ ...editForm, communicant: e.target.checked })} /> Communicant</label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={Boolean(editForm.followUpNeeded)} onChange={(e) => setEditForm({ ...editForm, followUpNeeded: e.target.checked })} /> Follow-Up Needed</label>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Pastoral Notes</label>
+              <textarea rows={2} value={editForm.pastoralNotes || ''} onChange={(e) => setEditForm({ ...editForm, pastoralNotes: e.target.value })} className="w-full p-3 border border-slate-200 rounded-xl" />
+            </div>
+          </form>
         )}
       </Modal>
     </div>

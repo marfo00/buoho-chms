@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarCheck, CheckCircle2, Plus, Users } from 'lucide-react';
+import { CalendarCheck, CheckCircle2, Edit3, Plus, Trash2, Users } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { AttendanceEntry, AttendanceRecord, AttendanceStatus, ServiceType } from '../../types/chms';
@@ -18,17 +18,20 @@ const SERVICE_TYPES: ServiceType[] = [
 ];
 
 export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ searchQuery = '' }) => {
-  const { currentUser, effectiveAssemblyId, hasPermission } = useAuth();
-  const { notify } = useToast();
+  const { currentUser, effectiveAssemblyId, effectiveRole, hasPermission } = useAuth();
+  const { notify, confirm } = useToast();
+  const isSuperadmin = effectiveRole === 'superadmin';
+  const canEdit = isSuperadmin || hasPermission('attendance.admin');
 
   const [records, setRecords] = useState<AttendanceRecord[]>(() => storageService.getAttendance());
-  const [members] = useState(() => storageService.getMembers());
+  const [members, setMembers] = useState(() => storageService.getMembers());
   const [open, setOpen] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(null);
   const [mode, setMode] = useState<'aggregate' | 'individual'>('aggregate');
   const [marks, setMarks] = useState<Record<string, AttendanceStatus>>({});
 
   const assemblies = storageService.getAssemblies();
-  const [form, setForm] = useState({
+  const defaultForm = () => ({
     serviceType: 'Sunday Divine Service' as ServiceType,
     date: new Date().toISOString().slice(0, 10),
     localAssemblyId: effectiveAssemblyId || assemblies[0]?.id || 'loc-buoho-central',
@@ -38,13 +41,54 @@ export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ search
     children: 0,
     visitors: 0,
     notes: '',
+    verified: false,
   });
+  const [form, setForm] = useState(defaultForm);
 
   useEffect(() => {
-    const reload = () => setRecords(storageService.getAttendance());
+    const reload = () => {
+      setRecords(storageService.getAttendance());
+      setMembers(storageService.getMembers());
+    };
     window.addEventListener('chms-data-updated', reload);
     return () => window.removeEventListener('chms-data-updated', reload);
   }, []);
+
+  const openCreate = () => {
+    setEditingRecord(null);
+    setMode('aggregate');
+    setMarks({});
+    setForm(defaultForm());
+    setOpen(true);
+  };
+
+  const openEdit = (r: AttendanceRecord) => {
+    setEditingRecord(r);
+    setMode(r.mode);
+    setForm({
+      serviceType: r.serviceType,
+      date: r.date,
+      localAssemblyId: r.localAssemblyId,
+      adultMen: r.adultMen,
+      adultWomen: r.adultWomen,
+      youth: r.youth,
+      children: r.children,
+      visitors: r.visitors || 0,
+      notes: r.notes || '',
+      verified: r.verified,
+    });
+    if (r.mode === 'individual') {
+      const savedEntries = storageService.getAttendanceEntries(r.id);
+      const nextMarks: Record<string, AttendanceStatus> = {};
+      savedEntries.forEach((e) => {
+        if (e.memberId) nextMarks[e.memberId] = e.status;
+      });
+      setMarks(nextMarks);
+    } else {
+      setMarks({});
+    }
+    setOpen(true);
+  };
 
   const rosterMembers = useMemo(
     () => members.filter((m) => m.localAssemblyId === form.localAssemblyId),
@@ -70,7 +114,7 @@ export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ search
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     const asm = assemblies.find((a) => a.id === form.localAssemblyId) || assemblies[0];
-    const id = `att-${Date.now().toString(36)}`;
+    const id = editingRecord ? editingRecord.id : `att-${Date.now().toString(36)}`;
     let adultMen = Number(form.adultMen || 0);
     let adultWomen = Number(form.adultWomen || 0);
     let youth = Number(form.youth || 0);
@@ -128,15 +172,33 @@ export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ search
       excusedCount: mode === 'individual' ? excusedCount : undefined,
       total,
       notes: form.notes.trim() || undefined,
-      verified: false, // Genuine verification requires explicit verify action
-      recordedBy: currentUser?.name || '',
-      recordedByUserId: currentUser?.id,
+      verified: editingRecord ? form.verified : false,
+      verifiedBy: editingRecord && form.verified ? (editingRecord.verifiedBy || currentUser?.name) : undefined,
+      verifiedAt: editingRecord && form.verified ? (editingRecord.verifiedAt || new Date().toISOString()) : undefined,
+      recordedBy: editingRecord ? editingRecord.recordedBy : (currentUser?.name || ''),
+      recordedByUserId: editingRecord ? editingRecord.recordedByUserId : currentUser?.id,
+      createdAt: editingRecord?.createdAt,
     };
 
     storageService.saveAttendance(record, entries, currentUser);
     setOpen(false);
+    setEditingRecord(null);
     setMarks({});
-    notify(`Attendance recorded (${total} total).`, 'success');
+    notify(editingRecord ? `Attendance updated (${total} total).` : `Attendance recorded (${total} total).`, 'success');
+  };
+
+  const handleDelete = async (r: AttendanceRecord) => {
+    const ok = await confirm({
+      title: 'Delete Attendance Record',
+      message: `Remove ${r.serviceType} (${r.date}) at ${r.localAssemblyName} (${r.total} total)?`,
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!ok) return;
+    storageService.deleteAttendance(r.id, currentUser);
+    setOpen(false);
+    setEditingRecord(null);
+    notify('Attendance record deleted.', 'info');
   };
 
   const toggleVerify = (r: AttendanceRecord) => {
@@ -167,10 +229,10 @@ export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ search
           </span>
         </div>
 
-        {hasPermission('attendance.record') && (
+        {(isSuperadmin || hasPermission('attendance.record')) && (
           <button
             type="button"
-            onClick={() => setOpen(true)}
+            onClick={openCreate}
             className="h-9 px-4 bg-[#0B1B4F] hover:bg-[#12307D] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5 text-[#F8C300]" /> Record Attendance
@@ -198,7 +260,8 @@ export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ search
                   <th className="text-right px-3 py-3 font-semibold">Child</th>
                   <th className="text-right px-3 py-3 font-semibold">Visitors</th>
                   <th className="text-right px-4 py-3 font-semibold">Total</th>
-                  <th className="text-left px-5 py-3 font-semibold">Verification</th>
+                  <th className="text-left px-4 py-3 font-semibold">Verification</th>
+                  {canEdit && <th className="text-right px-5 py-3 font-semibold">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -215,12 +278,12 @@ export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ search
                     <td className="px-3 py-3 text-right tabular-nums text-xs">{r.children}</td>
                     <td className="px-3 py-3 text-right tabular-nums text-xs">{r.visitors || 0}</td>
                     <td className="px-4 py-3 text-right tabular-nums font-bold text-slate-900">{r.total}</td>
-                    <td className="px-5 py-3 text-xs">
+                    <td className="px-4 py-3 text-xs">
                       <div className="flex items-center gap-2">
                         <span className={r.verified ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-medium'}>
                           {r.verified ? 'Verified' : 'Unverified'}
                         </span>
-                        {hasPermission('attendance.verify') && (
+                        {(isSuperadmin || hasPermission('attendance.verify')) && (
                           <button
                             type="button"
                             onClick={() => toggleVerify(r)}
@@ -231,6 +294,29 @@ export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ search
                         )}
                       </div>
                     </td>
+                    {canEdit && (
+                      <td className="px-5 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(r)}
+                            className="h-7 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" /> Edit
+                          </button>
+                          {isSuperadmin && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDelete(r)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
+                              aria-label="Delete attendance record"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -239,11 +325,25 @@ export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ search
         )}
       </div>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Record Service Attendance" maxWidth="xl">
+      <Modal
+        open={open}
+        onClose={() => { setOpen(false); setEditingRecord(null); }}
+        title={editingRecord ? 'Edit Service Attendance' : 'Record Service Attendance'}
+        subtitle={editingRecord ? `${editingRecord.localAssemblyName} · ${editingRecord.date}` : undefined}
+        maxWidth="xl"
+      >
         <form onSubmit={handleSave} className="space-y-4 text-sm">
-          <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit">
-            <button type="button" onClick={() => setMode('aggregate')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${mode === 'aggregate' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Aggregate Counts</button>
-            <button type="button" onClick={() => setMode('individual')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${mode === 'individual' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Individual Roster ({rosterMembers.length})</button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit">
+              <button type="button" onClick={() => setMode('aggregate')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${mode === 'aggregate' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Aggregate Counts</button>
+              <button type="button" onClick={() => setMode('individual')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${mode === 'individual' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}>Individual Roster ({rosterMembers.length})</button>
+            </div>
+            {editingRecord && (isSuperadmin || hasPermission('attendance.verify')) && (
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={form.verified} onChange={(e) => setForm((p) => ({ ...p, verified: e.target.checked }))} />
+                Verified
+              </label>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -259,7 +359,7 @@ export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ search
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Assembly</label>
-              <select disabled={Boolean(effectiveAssemblyId)} value={form.localAssemblyId} onChange={(e) => setForm((p) => ({ ...p, localAssemblyId: e.target.value }))} className="w-full h-10 px-2.5 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50 text-xs">
+              <select disabled={!isSuperadmin && Boolean(effectiveAssemblyId)} value={form.localAssemblyId} onChange={(e) => setForm((p) => ({ ...p, localAssemblyId: e.target.value }))} className="w-full h-10 px-2.5 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50 text-xs">
                 {assemblies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
@@ -337,11 +437,27 @@ export const AttendanceAdminView: React.FC<{ searchQuery?: string }> = ({ search
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={() => setOpen(false)} className="h-10 px-4 text-xs font-semibold text-slate-600 cursor-pointer">Cancel</button>
-            <button type="submit" className="h-10 px-5 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer">
-              <CheckCircle2 className="w-4 h-4" /> Save Attendance
-            </button>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Notes (Optional)</label>
+            <textarea rows={2} value={form.notes} onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))} className="w-full p-2.5 border border-slate-200 rounded-xl text-xs" placeholder="Service notes or correction reason..." />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            {editingRecord && isSuperadmin ? (
+              <button
+                type="button"
+                onClick={() => void handleDelete(editingRecord)}
+                className="h-10 px-3.5 text-rose-700 hover:bg-rose-50 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete
+              </button>
+            ) : <div />}
+            <div className="flex gap-2">
+              <button type="button" onClick={() => { setOpen(false); setEditingRecord(null); }} className="h-10 px-4 text-xs font-semibold text-slate-600 cursor-pointer">Cancel</button>
+              <button type="submit" className="h-10 px-5 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer">
+                <CheckCircle2 className="w-4 h-4" /> {editingRecord ? 'Save Changes' : 'Save Attendance'}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>

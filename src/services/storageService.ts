@@ -534,6 +534,17 @@ class StorageService {
     this.setItem(KEYS.ASSEMBLIES, assemblies);
   }
 
+  public deleteOfficer(id: string, actor?: User | null): void {
+    const list = this.getOfficers();
+    const target = list.find((o) => o.id === id);
+    if (!target) return;
+    this.setItem(KEYS.OFFICERS, list.filter((o) => o.id !== id));
+    this.recomputeAssemblyOfficerCounts();
+    void this.enqueueRemote('officer', id, 'delete', { id });
+    this.addAuditLog(actor, 'Officer Deleted', 'Officers', `Removed officer "${target.fullName}" (${target.localAssemblyName}).`, 'warning');
+    emitUpdate();
+  }
+
   // Households
   public getHouseholds(): Household[] {
     return this.getItem<Household[]>(KEYS.HOUSEHOLDS, []);
@@ -558,6 +569,22 @@ class StorageService {
       `${synced.name} (${synced.householdCode}) at ${synced.localAssemblyName}.`,
       'info'
     );
+    emitUpdate();
+  }
+
+  public deleteHousehold(id: string, actor?: User | null): void {
+    const list = this.getHouseholds();
+    const target = list.find((h) => h.id === id);
+    if (!target) return;
+    this.setItem(KEYS.HOUSEHOLDS, list.filter((h) => h.id !== id));
+    this.setItem(KEYS.HOUSEHOLD_LINKS, this.getHouseholdLinks().filter((l) => l.householdId !== id));
+    // Unlink householdId from members without deleting member profiles
+    const members = this.getMembers().map((m) =>
+      m.householdId === id ? { ...m, householdId: undefined, relationshipToHead: undefined } : m
+    );
+    this.setItem(KEYS.MEMBERS, members);
+    void this.enqueueRemote('household', id, 'delete', { id });
+    this.addAuditLog(actor, 'Household Deleted', 'Households', `Removed household "${target.name}" (${target.householdCode}).`, 'warning');
     emitUpdate();
   }
 
@@ -688,6 +715,17 @@ class StorageService {
     return sessionId ? all.filter((e) => e.sessionId === sessionId) : all;
   }
 
+  public deleteAttendance(id: string, actor?: User | null): void {
+    const list = this.getAttendance();
+    const target = list.find((a) => a.id === id);
+    if (!target) return;
+    this.setItem(KEYS.ATTENDANCE, list.filter((a) => a.id !== id));
+    this.setItem(KEYS.ATTENDANCE_ENTRIES, this.getAttendanceEntries().filter((e) => e.sessionId !== id));
+    void this.enqueueRemote('attendance', id, 'delete', { id });
+    this.addAuditLog(actor, 'Attendance Deleted', 'Attendance', `Removed ${target.serviceType} (${target.date}) at ${target.localAssemblyName}.`, 'warning');
+    emitUpdate();
+  }
+
   // Visitation (DVMS)
   public getVisitationPlans(): VisitationPlan[] {
     return this.getItem<VisitationPlan[]>(KEYS.VISITATION_PLANS, []);
@@ -749,6 +787,36 @@ class StorageService {
     emitUpdate();
   }
 
+  public deleteVisitationPlan(id: string, actor?: User | null): void {
+    const list = this.getVisitationPlans();
+    const target = list.find((p) => p.id === id);
+    if (!target) return;
+    this.setItem(KEYS.VISITATION_PLANS, list.filter((p) => p.id !== id));
+    void this.enqueueRemote('visitation_plan', id, 'delete', { id });
+    this.addAuditLog(actor, 'Visit Plan Deleted', 'Visitation', `Removed plan "${target.title}".`, 'warning');
+    emitUpdate();
+  }
+
+  public deleteVisitationRecord(id: string, actor?: User | null): void {
+    const list = this.getVisitationRecords();
+    const target = list.find((r) => r.id === id);
+    if (!target) return;
+    this.setItem(KEYS.VISITATION_RECORDS, list.filter((r) => r.id !== id));
+    void this.enqueueRemote('visitation_record', id, 'delete', { id });
+    this.addAuditLog(actor, 'Visit Record Deleted', 'Visitation', `Removed visit record ${target.purpose} (${target.visitDate}).`, 'warning');
+    emitUpdate();
+  }
+
+  public deleteFollowUpTask(id: string, actor?: User | null): void {
+    const list = this.getFollowUpTasks();
+    const target = list.find((t) => t.id === id);
+    if (!target) return;
+    this.setItem(KEYS.FOLLOW_UPS, list.filter((t) => t.id !== id));
+    void this.enqueueRemote('follow_up', id, 'delete', { id });
+    this.addAuditLog(actor, 'Follow-Up Deleted', 'Visitation', `Removed follow-up "${target.title}".`, 'warning');
+    emitUpdate();
+  }
+
   // Finance & Tithe
   public getFinanceCategories(): FinanceCategory[] {
     return this.getItem<FinanceCategory[]>(KEYS.FINANCE_CATS, INITIAL_FINANCE_CATEGORIES);
@@ -798,6 +866,26 @@ class StorageService {
     emitUpdate();
   }
 
+  public deleteTransaction(id: string, actor?: User | null): void {
+    const list = this.getTransactions();
+    const target = list.find((t) => t.id === id);
+    if (!target) return;
+    this.setItem(KEYS.TRANSACTIONS, list.filter((t) => t.id !== id));
+    void this.enqueueRemote('finance', id, 'delete', { id });
+    this.addAuditLog(actor, 'Transaction Deleted', 'Finance', `Removed transaction ${target.referenceNumber} (${target.currency} ${target.amount}).`, 'warning');
+    emitUpdate();
+  }
+
+  public deleteTitheRecord(id: string, actor?: User | null): void {
+    const list = this.getTitheRecords();
+    const target = list.find((r) => r.id === id);
+    if (!target) return;
+    this.setItem(KEYS.TITHE, list.filter((r) => r.id !== id));
+    void this.enqueueRemote('tithe', id, 'delete', { id });
+    this.addAuditLog(actor, 'Tithe Deleted', 'Finance', `Removed tithe receipt ${target.receiptNumber} (${target.currency} ${target.amount}).`, 'warning');
+    emitUpdate();
+  }
+
   // Welfare
   public getWelfareEvents(): WelfareEvent[] {
     return this.getItem<WelfareEvent[]>(KEYS.WELFARE, []);
@@ -811,6 +899,16 @@ class StorageService {
     this.setItem(KEYS.WELFARE, list);
     void this.enqueueRemote('welfare_event', event.id, 'upsert', event);
     this.addAuditLog(actor, idx >= 0 ? 'Welfare Event Updated' : 'Welfare Event Created', 'Welfare', `${event.title} (${event.status}) — Calc: ${event.calculatedTotal}.`, 'info');
+    emitUpdate();
+  }
+
+  public deleteWelfareEvent(id: string, actor?: User | null): void {
+    const list = this.getWelfareEvents();
+    const target = list.find((e) => e.id === id);
+    if (!target) return;
+    this.setItem(KEYS.WELFARE, list.filter((e) => e.id !== id));
+    void this.enqueueRemote('welfare_event', id, 'delete', { id });
+    this.addAuditLog(actor, 'Welfare Event Deleted', 'Welfare', `Removed welfare event "${target.title}".`, 'warning');
     emitUpdate();
   }
 
@@ -830,6 +928,16 @@ class StorageService {
     emitUpdate();
   }
 
+  public deleteReturn(id: string, actor?: User | null): void {
+    const list = this.getReturns();
+    const target = list.find((r) => r.id === id);
+    if (!target) return;
+    this.setItem(KEYS.RETURNS, list.filter((r) => r.id !== id));
+    void this.enqueueRemote('report_return', id, 'delete', { id });
+    this.addAuditLog(actor, 'Return Deleted', 'Reports', `Removed return ${target.returnNumber} — ${target.title}.`, 'warning');
+    emitUpdate();
+  }
+
   // Minutes, Documents & Templates
   public getMinutes(): MinutesRecord[] {
     return this.getItem<MinutesRecord[]>(KEYS.MINUTES, []);
@@ -844,6 +952,16 @@ class StorageService {
     this.setItem(KEYS.MINUTES, list);
     void this.enqueueRemote('minutes', saved.id, 'upsert', saved);
     this.addAuditLog(actor, idx >= 0 ? 'Minutes Updated' : 'Minutes Created', 'Documents', `${saved.referenceNumber} — ${saved.title}.`, 'info');
+    emitUpdate();
+  }
+
+  public deleteMinutes(id: string, actor?: User | null): void {
+    const list = this.getMinutes();
+    const target = list.find((m) => m.id === id);
+    if (!target) return;
+    this.setItem(KEYS.MINUTES, list.filter((m) => m.id !== id));
+    void this.enqueueRemote('minutes', id, 'delete', { id });
+    this.addAuditLog(actor, 'Minutes Deleted', 'Documents', `Removed minutes ${target.referenceNumber} — ${target.title}.`, 'warning');
     emitUpdate();
   }
 

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Pencil, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { generateOfficersDirectoryPdf } from '../../services/pdfGenerator';
-import { ChurchOfficer, OfficerRole } from '../../types/chms';
+import { ChurchOfficer, OfficerRole, VerificationStatus } from '../../types/chms';
 import { Modal } from '../common/Modal';
 import { PersonAvatar } from '../common/PersonAvatar';
 import { useToast } from '../common/ToastProvider';
@@ -11,8 +11,8 @@ import { useToast } from '../common/ToastProvider';
 const PAGE_SIZE = 25;
 
 export const OfficersDirectoryView: React.FC<{ searchQuery?: string }> = ({ searchQuery = '' }) => {
-  const { currentUser, effectiveAssemblyId, hasPermission } = useAuth();
-  const { notify } = useToast();
+  const { currentUser, effectiveAssemblyId, effectiveRole, hasPermission } = useAuth();
+  const { notify, confirm } = useToast();
 
   const [officers, setOfficers] = useState<ChurchOfficer[]>(() => storageService.getOfficers());
   const [assemblyFilter, setAssemblyFilter] = useState(effectiveAssemblyId || 'all');
@@ -22,7 +22,8 @@ export const OfficersDirectoryView: React.FC<{ searchQuery?: string }> = ({ sear
   const [editForm, setEditForm] = useState<ChurchOfficer | null>(null);
 
   const assemblies = storageService.getAssemblies();
-  const canEdit = hasPermission('officers.edit');
+  const isSuperadmin = effectiveRole === 'superadmin';
+  const canEdit = isSuperadmin || hasPermission('officers.edit');
 
   useEffect(() => {
     const reload = () => setOfficers(storageService.getOfficers());
@@ -60,14 +61,36 @@ export const OfficersDirectoryView: React.FC<{ searchQuery?: string }> = ({ sear
     const targetAsm = assemblies.find((a) => a.id === editForm.localAssemblyId);
     const updated: ChurchOfficer = {
       ...editForm,
+      fullName: editForm.fullName.trim(),
+      phone: editForm.phone.trim(),
+      email: editForm.email?.trim() || undefined,
+      dateOrdained: editForm.dateOrdained || undefined,
+      notes: editForm.notes?.trim() || undefined,
       localAssemblyName: targetAsm?.name || editForm.localAssemblyName,
       verificationStatus: markVerified ? 'Verified' : editForm.verificationStatus,
       verificationIssues: markVerified ? undefined : editForm.verificationIssues,
+      updatedAt: new Date().toISOString(),
     };
     storageService.updateOfficer(updated, currentUser);
     setSelected(null);
     setEditForm(null);
     notify(markVerified ? `Verified ${updated.fullName}.` : `Updated ${updated.fullName}.`, 'success');
+  };
+
+  const handleDelete = async (o: ChurchOfficer) => {
+    const ok = await confirm({
+      title: 'Delete Officer Record',
+      message: `Permanently delete officer "${o.fullName}" (${o.officerRole})? This action is recorded in the audit log.`,
+      confirmLabel: 'Delete Officer',
+      destructive: true,
+    });
+    if (!ok) return;
+    storageService.deleteOfficer(o.id, currentUser);
+    if (selected?.id === o.id) {
+      setSelected(null);
+      setEditForm(null);
+    }
+    notify(`Deleted officer ${o.fullName}.`, 'info');
   };
 
   return (
@@ -144,7 +167,8 @@ export const OfficersDirectoryView: React.FC<{ searchQuery?: string }> = ({ sear
                 <th className="text-left px-4 py-3 font-semibold">Role</th>
                 <th className="text-left px-4 py-3 font-semibold">Assembly</th>
                 <th className="text-left px-4 py-3 font-semibold">Phone</th>
-                <th className="text-left px-5 py-3 font-semibold">Data Status</th>
+                <th className="text-left px-4 py-3 font-semibold">Data Status</th>
+                {canEdit && <th className="text-right px-5 py-3 font-semibold">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -155,13 +179,16 @@ export const OfficersDirectoryView: React.FC<{ searchQuery?: string }> = ({ sear
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-2.5">
                         <PersonAvatar name={o.fullName} photoUrl={o.photoUrl} size="sm" />
-                        <div className="font-semibold text-slate-900">{o.fullName}</div>
+                        <div>
+                          <div className="font-semibold text-slate-900">{o.fullName}</div>
+                          {o.status !== 'Active' && <div className="text-[10px] font-semibold text-slate-500">{o.status}</div>}
+                        </div>
                       </div>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700">{o.officerRole}</td>
                     <td className="px-4 py-3 text-xs text-slate-700">{o.localAssemblyName}</td>
                     <td className="px-4 py-3 text-xs font-mono text-slate-600">{o.phone || '—'}</td>
-                    <td className="px-5 py-3 text-xs">
+                    <td className="px-4 py-3 text-xs">
                       {hasIssue ? (
                         <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
                           <AlertTriangle className="w-3.5 h-3.5" /> Needs Review
@@ -174,6 +201,30 @@ export const OfficersDirectoryView: React.FC<{ searchQuery?: string }> = ({ sear
                         <span className="text-slate-500">{o.verificationStatus}</span>
                       )}
                     </td>
+                    {canEdit && (
+                      <td className="px-5 py-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => openOfficer(o)}
+                          className="p-1.5 text-slate-500 hover:text-[#12307D] rounded-lg hover:bg-slate-100 cursor-pointer"
+                          title="Edit officer"
+                          aria-label={`Edit ${o.fullName}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        {isSuperadmin && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(o)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 ml-1 cursor-pointer"
+                            title="Delete officer"
+                            aria-label={`Delete ${o.fullName}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -199,12 +250,25 @@ export const OfficersDirectoryView: React.FC<{ searchQuery?: string }> = ({ sear
         maxWidth="lg"
         footer={
           canEdit && editForm ? (
-            <>
-              <button type="button" onClick={() => handleSave(false)} className="h-9 px-4 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl cursor-pointer">Save Changes</button>
-              <button type="button" onClick={() => handleSave(true)} className="h-9 px-4 bg-emerald-700 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Verify Record
-              </button>
-            </>
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+              <div>
+                {isSuperadmin && selected && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(selected)}
+                    className="h-9 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete Officer
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => handleSave(false)} className="h-9 px-4 bg-[#0B1B4F] text-white text-xs font-semibold rounded-xl cursor-pointer">Save Changes</button>
+                <button type="button" onClick={() => handleSave(true)} className="h-9 px-4 bg-emerald-700 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Verify Record
+                </button>
+              </div>
+            </div>
           ) : undefined
         }
       >
@@ -226,6 +290,14 @@ export const OfficersDirectoryView: React.FC<{ searchQuery?: string }> = ({ sear
                 <input disabled={!canEdit} value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl font-mono disabled:bg-slate-50" />
               </div>
               <div>
+                <label className="block font-semibold text-slate-600 mb-1">Email</label>
+                <input disabled={!canEdit} type="email" value={editForm.email || ''} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl disabled:bg-slate-50" />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Date Ordained</label>
+                <input disabled={!canEdit} type="date" value={editForm.dateOrdained || ''} onChange={(e) => setEditForm({ ...editForm, dateOrdained: e.target.value })} className="w-full h-10 px-3 border border-slate-200 rounded-xl disabled:bg-slate-50" />
+              </div>
+              <div>
                 <label className="block font-semibold text-slate-600 mb-1">Officer Role</label>
                 <select disabled={!canEdit} value={editForm.officerRole} onChange={(e) => setEditForm({ ...editForm, officerRole: e.target.value as OfficerRole })} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50">
                   {(['Pastor', "Pastor's Wife", 'Presiding Elder', 'Elder', 'Deacon', 'Deaconess'] as OfficerRole[]).map((r) => (
@@ -238,6 +310,23 @@ export const OfficersDirectoryView: React.FC<{ searchQuery?: string }> = ({ sear
                 <select disabled={!canEdit} value={editForm.gender} onChange={(e) => setEditForm({ ...editForm, gender: e.target.value as 'Male' | 'Female' })} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50">
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Officer Status</label>
+                <select disabled={!canEdit} value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value as ChurchOfficer['status'] })} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50">
+                  <option value="Active">Active</option>
+                  <option value="On Leave">On Leave</option>
+                  <option value="Emeritus">Emeritus</option>
+                  <option value="Archived">Archived</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Verification Status</label>
+                <select disabled={!canEdit} value={editForm.verificationStatus} onChange={(e) => setEditForm({ ...editForm, verificationStatus: e.target.value as VerificationStatus })} className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50">
+                  {(['Verified', 'Unverified', 'Pending Verification', 'Imported', 'Incomplete', 'Archived'] as VerificationStatus[]).map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
                 </select>
               </div>
               <div className="sm:col-span-2">
