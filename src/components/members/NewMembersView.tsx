@@ -6,6 +6,7 @@ import { Member, MembershipStatus, VerificationStatus } from '../../types/chms';
 import { PersonAvatar } from '../common/PersonAvatar';
 import { Modal } from '../common/Modal';
 import { useToast } from '../common/ToastProvider';
+import { MembershipRegistrationForm } from './MembershipRegistrationForm';
 
 export const NewMembersView: React.FC<{ searchQuery?: string }> = ({ searchQuery = '' }) => {
   const { currentUser, effectiveAssemblyId, effectiveRole, hasPermission } = useAuth();
@@ -14,6 +15,7 @@ export const NewMembersView: React.FC<{ searchQuery?: string }> = ({ searchQuery
   const canEdit = isSuperadmin || hasPermission('members.edit');
   const [members, setMembers] = useState<Member[]>(() => storageService.getMembers());
   const [editing, setEditing] = useState<Member | null>(null);
+  const [registerConvertOpen, setRegisterConvertOpen] = useState(false);
   const assemblies = storageService.getAssemblies();
 
   useEffect(() => {
@@ -64,6 +66,20 @@ export const NewMembersView: React.FC<{ searchQuery?: string }> = ({ searchQuery
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-slate-500">
+          Track new converts, transferred-in members, and visitors.
+        </p>
+        {(isSuperadmin || hasPermission('members.create')) && (
+          <button
+            type="button"
+            onClick={() => setRegisterConvertOpen(true)}
+            className="h-9 px-4 bg-[#0B1B4F] hover:bg-[#12307D] text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <UserPlus className="w-3.5 h-3.5 text-[#F8C300]" /> Register New Convert
+          </button>
+        )}
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white border border-slate-200 rounded-2xl p-4">
           <div className="text-xs font-medium text-slate-500">New Converts</div>
@@ -185,6 +201,20 @@ export const NewMembersView: React.FC<{ searchQuery?: string }> = ({ searchQuery
               </div>
             </div>
           </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={registerConvertOpen}
+        onClose={() => setRegisterConvertOpen(false)}
+        title="Register New Convert"
+        maxWidth="2xl"
+      >
+        {registerConvertOpen && (
+          <MembershipRegistrationForm
+            defaultMemberType="New Convert"
+            onCancel={() => setRegisterConvertOpen(false)}
+          />
         )}
       </Modal>
     </div>

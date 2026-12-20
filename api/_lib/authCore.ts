@@ -35,6 +35,7 @@ export interface StoredAuthUser {
   lastLogin: string;
   createdAt: string;
   linkedOfficerId?: string;
+  extraPermissions?: string[];
 }
 
 export interface SessionPayload {
@@ -55,6 +56,16 @@ export interface GenericRes {
   status: (code: number) => GenericRes;
   json: (data: unknown) => unknown;
   setHeader?: (name: string, value: string) => void;
+}
+
+export class AuthConfigError extends Error {
+  public readonly statusCode = 503;
+  public readonly missingEnvVars: string[];
+  constructor(message: string, missingEnvVars: string[] = []) {
+    super(message);
+    this.name = 'AuthConfigError';
+    this.missingEnvVars = missingEnvVars;
+  }
 }
 
 export const ROLE_TO_PORTAL: Record<Role, PortalType> = {
@@ -88,29 +99,88 @@ function getSessionSecret(): string {
   return process.env.SESSION_SECRET || ephemeralSecret;
 }
 
+function getSupabaseUrl(): string {
+  return (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+}
+
+function getSupabaseServiceKey(): string {
+  return (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+}
+
+function isServerlessRuntime(): boolean {
+  return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
+
 function getSupabaseAdmin(): SupabaseClient | null {
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !serviceKey || url.includes('your-project')) return null;
+  const url = getSupabaseUrl();
+  const serviceKey = getSupabaseServiceKey();
+  if (!url || !serviceKey || url.includes('your-project') || url.includes('placeholder')) {
+    return null;
+  }
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
 
-function isServerlessReadOnly(): boolean {
-  return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-}
-
-function getAuthFilePath(): string {
-  if (isServerlessReadOnly()) {
-    return '/tmp/buoho-chms-auth-users.json';
-  }
+function getLocalAuthFilePath(): string {
   return path.resolve(process.cwd(), 'data', 'auth-users.json');
 }
 
-export function getAuthStorageMode(): 'supabase' | 'local-file' | 'ephemeral-tmp' {
+export function getAuthStorageMode(): 'supabase' | 'local-file' | 'unconfigured' {
   if (getSupabaseAdmin()) return 'supabase';
-  return isServerlessReadOnly() ? 'ephemeral-tmp' : 'local-file';
+  // NEVER fall back to ephemeral /tmp storage on Vercel/serverless:
+  // accounts written to /tmp vanish on cold start and send admins back to setup!
+  if (isServerlessRuntime()) return 'unconfigured';
+  return 'local-file';
+}
+
+export function getAuthDiagnostics(): {
+  mode: 'supabase' | 'local-file' | 'unconfigured';
+  persistenceReady: boolean;
+  isServerless: boolean;
+  missingEnvVars: string[];
+  configError?: string;
+} {
+  const isServerless = isServerlessRuntime();
+  const missing: string[] = [];
+  if (!getSupabaseUrl() || getSupabaseUrl().includes('your-project') || getSupabaseUrl().includes('placeholder')) {
+    missing.push('SUPABASE_URL (or VITE_SUPABASE_URL)');
+  }
+  if (!getSupabaseServiceKey()) {
+    missing.push('SUPABASE_SERVICE_ROLE_KEY');
+  }
+  if (isServerless && !process.env.SESSION_SECRET) {
+    missing.push('SESSION_SECRET');
+  }
+
+  const mode = getAuthStorageMode();
+  if (mode === 'unconfigured') {
+    return {
+      mode,
+      persistenceReady: false,
+      isServerless,
+      missingEnvVars: missing,
+      configError:
+        'Permanent authentication database is not configured for this deployment. Add SUPABASE_URL (or VITE_SUPABASE_URL), SUPABASE_SERVICE_ROLE_KEY, and SESSION_SECRET in Vercel Environment Variables, run supabase/migrations/003_permanent_auth_and_family_relationships.sql, and redeploy.',
+    };
+  }
+
+  return {
+    mode,
+    persistenceReady: true,
+    isServerless,
+    missingEnvVars: mode === 'supabase' ? (isServerless && !process.env.SESSION_SECRET ? ['SESSION_SECRET'] : []) : missing,
+  };
+}
+
+export function assertAuthStorageReady(): void {
+  const diag = getAuthDiagnostics();
+  if (!diag.persistenceReady) {
+    throw new AuthConfigError(
+      diag.configError || 'Permanent authentication database is not configured.',
+      diag.missingEnvVars
+    );
+  }
 }
 
 export function applySecurityHeaders(res: GenericRes): void {
@@ -208,13 +278,14 @@ function mapRowToUser(r: Record<string, unknown>): StoredAuthUser {
     lastLogin: String(r.last_login || 'Never'),
     createdAt: String(r.created_at || new Date().toISOString()),
     linkedOfficerId: r.linked_officer_id ? String(r.linked_officer_id) : undefined,
+    extraPermissions: Array.isArray(r.extra_permissions) ? r.extra_permissions.map(String) : undefined,
   };
 }
 
 function mapUserToRow(u: StoredAuthUser): Record<string, unknown> {
   return {
     id: u.id,
-    username: u.username,
+    username: u.username.trim().toLowerCase(),
     name: u.name,
     email: u.email || null,
     phone: u.phone || null,
@@ -231,21 +302,34 @@ function mapUserToRow(u: StoredAuthUser): Record<string, unknown> {
     last_login: u.lastLogin,
     created_at: u.createdAt,
     linked_officer_id: u.linkedOfficerId || null,
+    extra_permissions: u.extraPermissions || [],
   };
 }
 
+function formatSupabaseAuthError(err: { message?: string; code?: string }): string {
+  const code = err.code || '';
+  if (code === '42P01' || code === '42703' || code === 'PGRST204') {
+    return 'Supabase system_users table needs updating. Run supabase/migrations/003_permanent_auth_and_family_relationships.sql in your Supabase SQL Editor.';
+  }
+  if (code === '23505') {
+    return 'An account with this username already exists.';
+  }
+  return err.message || 'Database error while accessing user accounts.';
+}
+
 export async function loadUsers(): Promise<StoredAuthUser[]> {
+  assertAuthStorageReady();
   const sb = getSupabaseAdmin();
   if (sb) {
     const { data, error } = await sb.from('system_users').select('*');
     if (error) {
-      console.error('Supabase system_users read error:', error.message);
-      throw new Error('Could not read system accounts from Supabase.');
+      console.error('Supabase system_users read error:', error.message, error.code);
+      throw new AuthConfigError(formatSupabaseAuthError(error));
     }
     return (data || []).map((row) => mapRowToUser(row as Record<string, unknown>));
   }
 
-  const file = getAuthFilePath();
+  const file = getLocalAuthFilePath();
   try {
     if (!fs.existsSync(file)) return [];
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -255,15 +339,105 @@ export async function loadUsers(): Promise<StoredAuthUser[]> {
   }
 }
 
-export async function upsertUser(user: StoredAuthUser): Promise<void> {
+export async function findUserByUsername(username: string): Promise<StoredAuthUser | null> {
+  const normalized = username.trim().toLowerCase();
+  if (!normalized) return null;
+  assertAuthStorageReady();
+
   const sb = getSupabaseAdmin();
   if (sb) {
-    const { error } = await sb.from('system_users').upsert(mapUserToRow(user), { onConflict: 'id' });
+    const { data, error } = await sb
+      .from('system_users')
+      .select('*')
+      .ilike('username', normalized)
+      .limit(1);
     if (error) {
-      console.error('Supabase system_users write error:', error.message);
-      throw new Error('Could not save system account to Supabase.');
+      console.error('Supabase findUserByUsername error:', error.message, error.code);
+      throw new AuthConfigError(formatSupabaseAuthError(error));
     }
-    return;
+    if (!data || data.length === 0) return null;
+    return mapRowToUser(data[0] as Record<string, unknown>);
+  }
+
+  const users = await loadUsers();
+  return users.find((u) => u.username.toLowerCase() === normalized) || null;
+}
+
+export async function hasExistingSuperadmin(): Promise<boolean> {
+  assertAuthStorageReady();
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data, error } = await sb
+      .from('system_users')
+      .select('id')
+      .eq('role', 'superadmin')
+      .limit(1);
+    if (error) {
+      console.error('Supabase hasExistingSuperadmin error:', error.message, error.code);
+      throw new AuthConfigError(formatSupabaseAuthError(error));
+    }
+    return Boolean(data && data.length > 0);
+  }
+  const users = await loadUsers();
+  return users.some((u) => u.role === 'superadmin');
+}
+
+/**
+ * Attempts to claim an atomic database lock row before initial Superadmin bootstrap.
+ * Returns true if allowed to proceed; false if another administrator already claimed it.
+ */
+export async function claimInitialBootstrapLock(adminUserId: string): Promise<boolean> {
+  const sb = getSupabaseAdmin();
+  if (!sb) {
+    const users = await loadUsers();
+    return !users.some((u) => u.role === 'superadmin');
+  }
+  try {
+    const { error } = await sb
+      .from('auth_bootstrap_lock')
+      .insert({ id: 'initial_superadmin', admin_user_id: adminUserId });
+    if (!error) return true;
+    // Duplicate primary key => already claimed
+    if (error.code === '23505') return false;
+    // If lock table isn't migrated yet, fall back to checking system_users directly
+    if (error.code === '42P01' || error.code === 'PGRST205') {
+      return !(await hasExistingSuperadmin());
+    }
+    throw new AuthConfigError(formatSupabaseAuthError(error));
+  } catch (err) {
+    if (err instanceof AuthConfigError) throw err;
+    return !(await hasExistingSuperadmin());
+  }
+}
+
+export async function releaseBootstrapLockOnFailure(adminUserId: string): Promise<void> {
+  const sb = getSupabaseAdmin();
+  if (!sb) return;
+  try {
+    await sb
+      .from('auth_bootstrap_lock')
+      .delete()
+      .eq('id', 'initial_superadmin')
+      .eq('admin_user_id', adminUserId);
+  } catch {
+    // non-fatal cleanup
+  }
+}
+
+export async function upsertUser(user: StoredAuthUser): Promise<StoredAuthUser> {
+  assertAuthStorageReady();
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data, error } = await sb
+      .from('system_users')
+      .upsert(mapUserToRow(user), { onConflict: 'id' })
+      .select('*')
+      .single();
+    if (error || !data) {
+      console.error('Supabase system_users write error:', error?.message, error?.code);
+      throw new Error(error ? formatSupabaseAuthError(error) : 'Could not confirm account write in Supabase.');
+    }
+    return mapRowToUser(data as Record<string, unknown>);
   }
 
   const users = await loadUsers();
@@ -271,7 +445,7 @@ export async function upsertUser(user: StoredAuthUser): Promise<void> {
   if (idx >= 0) users[idx] = user;
   else users.push(user);
 
-  const file = getAuthFilePath();
+  const file = getLocalAuthFilePath();
   const dir = path.dirname(file);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
@@ -279,6 +453,7 @@ export async function upsertUser(user: StoredAuthUser): Promise<void> {
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(users, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, file);
+  return user;
 }
 
 export function createSessionToken(user: StoredAuthUser): string {
@@ -292,8 +467,12 @@ export async function getAuthenticatedUser(req: GenericReq): Promise<StoredAuthU
   const token = authHeader.slice(7).trim();
   const payload = verifyToken(token);
   if (!payload) return null;
-  const users = await loadUsers();
-  return users.find((u) => u.id === payload.userId && u.status === 'active') || null;
+  try {
+    const users = await loadUsers();
+    return users.find((u) => u.id === payload.userId && u.status === 'active') || null;
+  } catch {
+    return null;
+  }
 }
 
 const attempts = new Map<string, { count: number; resetAt: number }>();

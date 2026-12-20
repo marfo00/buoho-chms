@@ -20,6 +20,8 @@ import {
   LogOut,
   X,
   Eye,
+  FilePlus2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
@@ -95,6 +97,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ? [{ id: 'households', label: 'Households', icon: Home }]
           : []),
         { id: 'members', label: 'Members', icon: Users },
+        ...(hasPermission('members.create')
+          ? [{ id: 'membership_registration', label: 'Membership Form', icon: FilePlus2 }]
+          : []),
         { id: 'new_members', label: 'New Members', icon: UserPlus },
       ],
     },
@@ -141,13 +146,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
   ];
 
-  if (effectiveRole === 'superadmin') {
+  if (effectiveRole === 'superadmin' || hasPermission('membership_form.configure')) {
     groups.push({
       title: 'Administration',
       items: [
-        { id: 'users', label: 'User Accounts', icon: UserCog },
-        { id: 'audit', label: 'Audit Logs', icon: ScrollText },
-        { id: 'settings', label: 'System Settings', icon: Settings },
+        ...(hasPermission('membership_form.configure')
+          ? [{ id: 'form_config', label: 'Form Builder', icon: SlidersHorizontal }]
+          : []),
+        ...(effectiveRole === 'superadmin'
+          ? [
+              { id: 'users', label: 'User Accounts', icon: UserCog },
+              { id: 'audit', label: 'Audit Logs', icon: ScrollText },
+              { id: 'settings', label: 'System Settings', icon: Settings },
+            ]
+          : []),
       ],
     });
   }

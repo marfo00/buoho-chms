@@ -1,12 +1,17 @@
 import crypto from 'crypto';
 import {
   applySecurityHeaders,
+  assertAuthStorageReady,
+  AuthConfigError,
+  claimInitialBootstrapLock,
   createSessionToken,
+  findUserByUsername,
   GenericReq,
   GenericRes,
   hashPassword,
-  loadUsers,
+  hasExistingSuperadmin,
   parseJsonBody,
+  releaseBootstrapLockOnFailure,
   sanitizeUser,
   StoredAuthUser,
   upsertUser,
@@ -18,10 +23,14 @@ export default async function handler(req: GenericReq, res: GenericRes) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  let claimedAdminId: string | null = null;
   try {
-    const users = await loadUsers();
-    if (users.some((u) => u.role === 'superadmin')) {
-      return res.status(409).json({ error: 'Initial administrator account already exists. Please sign in.' });
+    assertAuthStorageReady();
+
+    if (await hasExistingSuperadmin()) {
+      return res.status(409).json({
+        error: 'Initial Superadmin account already exists. Please sign in with your existing credentials.',
+      });
     }
 
     const body = parseJsonBody(req.body);
@@ -43,9 +52,27 @@ export default async function handler(req: GenericReq, res: GenericRes) {
       return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
     }
 
+    const adminId = `usr-${crypto.randomUUID().slice(0, 8)}`;
+    const lockAcquired = await claimInitialBootstrapLock(adminId);
+    if (!lockAcquired) {
+      return res.status(409).json({
+        error: 'Initial Superadmin account has already been initialized. Please sign in.',
+      });
+    }
+    claimedAdminId = adminId;
+
+    // Double-check after lock acquisition
+    if (await hasExistingSuperadmin()) {
+      return res.status(409).json({
+        error: 'Initial Superadmin account already exists. Please sign in.',
+      });
+    }
+
     const now = new Date().toISOString();
+    // Server always enforces Superadmin role strictly during one-time bootstrap
+    // — any role field supplied by the browser is ignored.
     const admin: StoredAuthUser = {
-      id: `usr-${crypto.randomUUID().slice(0, 8)}`,
+      id: adminId,
       username,
       name,
       email,
@@ -61,12 +88,22 @@ export default async function handler(req: GenericReq, res: GenericRes) {
       createdAt: now,
     };
 
-    await upsertUser(admin);
+    const persisted = await upsertUser(admin);
+    const verified = await findUserByUsername(persisted.username);
+    if (!verified || verified.role !== 'superadmin') {
+      throw new Error('Account persistence could not be confirmed. Please retry.');
+    }
+
+    claimedAdminId = null; // keep lock permanently claimed once Superadmin is verified
     return res.status(201).json({
-      token: createSessionToken(admin),
-      user: sanitizeUser(admin),
+      token: createSessionToken(verified),
+      user: sanitizeUser(verified),
     });
   } catch (err) {
-    return res.status(500).json({ error: err instanceof Error ? err.message : 'Setup failed' });
+    if (claimedAdminId) {
+      await releaseBootstrapLockOnFailure(claimedAdminId);
+    }
+    const status = err instanceof AuthConfigError ? 503 : 500;
+    return res.status(status).json({ error: err instanceof Error ? err.message : 'Setup failed' });
   }
 }

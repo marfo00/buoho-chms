@@ -14,6 +14,10 @@ interface AuthContextType {
   currentUser: User | null;
   authToken: string | null;
   needsSetup: boolean;
+  persistenceReady: boolean;
+  authStorage: 'supabase' | 'local-file' | 'unconfigured' | null;
+  missingEnvVars: string[];
+  configError: string | null;
   authLoading: boolean;
   effectivePortal: PortalType;
   effectiveRole: Role;
@@ -39,12 +43,15 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-function hydrateUser(raw: Omit<User, 'permissions'> & { permissions?: Permission[] }): User {
+function hydrateUser(raw: Omit<User, 'permissions'> & { permissions?: Permission[]; extraPermissions?: Permission[] }): User {
   const role = raw.role;
+  const base = ROLE_PERMISSIONS[role] || [];
+  const extra = Array.isArray(raw.extraPermissions) ? raw.extraPermissions : [];
   return {
     ...raw,
     portalType: raw.portalType || ROLE_TO_PORTAL[role],
-    permissions: ROLE_PERMISSIONS[role] || [],
+    extraPermissions: extra,
+    permissions: Array.from(new Set([...base, ...extra])),
   };
 }
 
@@ -53,20 +60,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [persistenceReady, setPersistenceReady] = useState(true);
+  const [authStorage, setAuthStorage] = useState<'supabase' | 'local-file' | 'unconfigured' | null>(null);
+  const [missingEnvVars, setMissingEnvVars] = useState<string[]>([]);
+  const [configError, setConfigError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [perspective, setPerspectiveState] = useState<PerspectiveOverride | null>(null);
 
   const refreshAuthStatus = useCallback(async () => {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 4000);
+    const timer = window.setTimeout(() => controller.abort(), 5000);
     try {
       const res = await fetch('/api/auth/status', { signal: controller.signal });
-      if (res.ok) {
-        const data = await res.json();
-        setNeedsSetup(Boolean(data.needsSetup));
+      const data = await res.json().catch(() => ({}));
+      const ready = data.persistenceReady !== false && res.ok;
+      setPersistenceReady(ready);
+      setNeedsSetup(ready && Boolean(data.needsSetup));
+      if (data.authStorage === 'supabase' || data.authStorage === 'local-file' || data.authStorage === 'unconfigured') {
+        setAuthStorage(data.authStorage);
       }
+      setMissingEnvVars(Array.isArray(data.missingEnvVars) ? data.missingEnvVars.map(String) : []);
+      setConfigError(
+        !ready
+          ? String(
+              data.configError ||
+                data.error ||
+                'Permanent authentication database is unavailable. Check Supabase environment configuration.'
+            )
+          : null
+      );
     } catch {
-      // keep existing state so the sign-in form remains usable
+      // Keep existing state so the sign-in form remains usable
     } finally {
       window.clearTimeout(timer);
       setAuthLoading(false);
@@ -107,8 +131,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 503) {
+          setPersistenceReady(false);
+          setConfigError(String(data.error || 'Authentication database unavailable.'));
+          if (Array.isArray(data.missingEnvVars)) {
+            setMissingEnvVars(data.missingEnvVars.map(String));
+          }
+        }
         return { success: false, error: data.error || 'Authentication failed.' };
       }
       const user = hydrateUser(data.user);
@@ -116,6 +147,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentUser(user);
       setPerspectiveState(null);
       setNeedsSetup(false);
+      setPersistenceReady(true);
+      setConfigError(null);
       storageService.addAuditLog(user, 'User Login', 'Auth', `${user.name} (${user.role}) signed in.`, 'info');
       return { success: true };
     } catch {
@@ -136,8 +169,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 409) {
+          setNeedsSetup(false);
+        }
+        if (res.status === 503) {
+          setPersistenceReady(false);
+          setNeedsSetup(false);
+          setConfigError(String(data.error || 'Authentication database unavailable.'));
+          if (Array.isArray(data.missingEnvVars)) {
+            setMissingEnvVars(data.missingEnvVars.map(String));
+          }
+        }
         return { success: false, error: data.error || 'Administrator setup failed.' };
       }
       const user = hydrateUser(data.user);
@@ -145,7 +189,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentUser(user);
       setPerspectiveState(null);
       setNeedsSetup(false);
-      storageService.addAuditLog(user, 'Initial Admin Setup', 'Auth', `Created initial Superadmin account "${user.username}".`, 'info');
+      setPersistenceReady(true);
+      setConfigError(null);
+      storageService.addAuditLog(user, 'Initial Admin Setup', 'Auth', `Created permanent Superadmin account "${user.username}".`, 'info');
       return { success: true };
     } catch {
       return { success: false, error: 'Unable to reach authentication server.' };
@@ -153,9 +199,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    const tokenSnapshot = authToken;
     if (currentUser) {
       storageService.addAuditLog(currentUser, 'User Logout', 'Auth', `${currentUser.name} signed out.`, 'info');
     }
+    // Notify stateless server logout endpoint; never deletes user accounts or setup flags.
+    void fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: tokenSnapshot ? { Authorization: `Bearer ${tokenSnapshot}` } : undefined,
+    }).catch(() => undefined);
+
     setCurrentUser(null);
     setAuthToken(null);
     setPerspectiveState(null);
@@ -185,7 +238,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isSimulating && perspective) {
       return (ROLE_PERMISSIONS[perspective.role] || []).includes(permission);
     }
-    return (ROLE_PERMISSIONS[currentUser.role] || []).includes(permission);
+    const base = ROLE_PERMISSIONS[currentUser.role] || [];
+    const extra = currentUser.extraPermissions || [];
+    return base.includes(permission) || extra.includes(permission);
   };
 
   const setPerspective = (override: PerspectiveOverride | null) => {
@@ -210,6 +265,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         currentUser,
         authToken,
         needsSetup,
+        persistenceReady,
+        authStorage,
+        missingEnvVars,
+        configError,
         authLoading,
         effectivePortal,
         effectiveRole,

@@ -1,5 +1,6 @@
 import {
   applySecurityHeaders,
+  AuthConfigError,
   GenericReq,
   GenericRes,
   getAuthenticatedUser,
@@ -54,10 +55,18 @@ export default async function handler(req: GenericReq, res: GenericRes) {
     }
     if (typeof body.assemblyId === 'string') updated.assemblyId = body.assemblyId || undefined;
     if (typeof body.assemblyName === 'string') updated.assemblyName = body.assemblyName || undefined;
+    if (Array.isArray(body.extraPermissions)) {
+      const ALLOWED = new Set(['membership_form.configure']);
+      updated.extraPermissions = body.extraPermissions
+        .filter((p): p is string => typeof p === 'string' && ALLOWED.has(p));
+    }
 
     await upsertUser(updated);
     return res.status(200).json({ user: sanitizeUser(updated) });
   } catch (err) {
+    if (err instanceof AuthConfigError) {
+      return res.status(503).json({ error: err.message, missingEnvVars: err.missingEnvVars });
+    }
     return res.status(500).json({ error: err instanceof Error ? err.message : 'Update failed' });
   }
 }

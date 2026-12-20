@@ -64,7 +64,8 @@ export type Permission =
   | 'districts.view'
   | 'districts.manage'
   | 'pastoral.view'
-  | 'pastoral.edit';
+  | 'pastoral.edit'
+  | 'membership_form.configure';
 
 export type VerificationStatus =
   | 'Verified'
@@ -101,6 +102,7 @@ export interface User {
   lastLogin: string;
   createdAt: string;
   permissions: Permission[];
+  extraPermissions?: Permission[];
   linkedOfficerId?: string;
 }
 
@@ -205,14 +207,70 @@ export interface HouseholdMemberLink {
   createdAt: string;
 }
 
+export type MemberRelationshipType =
+  | 'Husband'
+  | 'Wife'
+  | 'Spouse'
+  | 'Father'
+  | 'Mother'
+  | 'Adoptive Parent'
+  | 'Guardian'
+  | 'Grandfather'
+  | 'Grandmother'
+  | 'Son'
+  | 'Daughter'
+  | 'Adopted Son'
+  | 'Adopted Daughter'
+  | 'Step-Son'
+  | 'Step-Daughter'
+  | 'Grandson'
+  | 'Granddaughter'
+  | 'Grandchild'
+  | 'Brother'
+  | 'Sister'
+  | 'Ward'
+  | 'Dependent'
+  | 'Relative'
+  | 'Other';
+
+export interface MemberRelationship {
+  id: string;
+  districtId: string;
+  localAssemblyId: string;
+  personId: string;
+  relatedMemberId: string;
+  relationshipType: MemberRelationshipType;
+  isPrimary?: boolean;
+  startDate?: string;
+  endDate?: string;
+  notes?: string;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MemberType = 'Member' | 'New Convert';
+
+export interface MemberChangeEntry {
+  id: string;
+  timestamp: string;
+  userId: string;
+  userName: string;
+  userRole: string;
+  changes: { field: string; label: string; before: string; after: string }[];
+}
+
 export interface Member {
   id: string;
   memberCode?: string;
   fullName: string;
   firstName?: string;
+  middleName?: string;
   lastName?: string;
   gender?: 'Male' | 'Female' | 'Unknown';
   dateOfBirth?: string;
+  placeOfBirth?: string;
+  hometown?: string;
   approximateAge?: number;
   nationality?: string;
   phone: string;
@@ -223,6 +281,7 @@ export interface Member {
   localAssemblyId: string;
   localAssemblyName: string;
   districtId: string;
+  memberType?: MemberType;
   membershipStatus: MembershipStatus;
   ageClass: AgeClass;
   dateJoined: string;
@@ -230,8 +289,15 @@ export interface Member {
   dateBaptized?: string;
   previousChurch?: string;
   address: string;
+  addressLine1?: string;
+  streetName?: string;
+  cityTown?: string;
+  community?: string;
   digitalAddress?: string;
+  gpsAddress?: string;
+  gps?: GpsLocation;
   educationLevel?: string;
+  educationOther?: string;
   occupation?: string;
   employmentStatus?: string;
   skills?: string[];
@@ -241,13 +307,25 @@ export interface Member {
   nextOfKinName?: string;
   nextOfKinPhone?: string;
   waterBaptized: boolean;
+  waterBaptismPlace?: string;
+  waterBaptismDistrictOrChurch?: string;
+  waterBaptismMinister?: string;
   holyGhostBaptized: boolean;
+  holySpiritBaptismDate?: string;
+  dedicated?: boolean;
+  dedicationDate?: string;
+  dedicationMinister?: string;
+  dedicationChurch?: string;
   communicant: boolean;
   ministryIds?: string[];
   photoUrl?: string;
   pastoralNotes?: string;
   lastVisited?: string;
   followUpNeeded?: boolean;
+  customFields?: Record<string, unknown>;
+  changeHistory?: MemberChangeEntry[];
+  formConfigVersion?: number;
+  isDraft?: boolean;
   verificationStatus: VerificationStatus;
   verificationIssues?: string[];
   syncStatus: SyncStatus;
@@ -255,6 +333,84 @@ export interface Member {
   recordedBy?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type MembershipFormFieldType =
+  | 'short_text'
+  | 'long_text'
+  | 'number'
+  | 'date'
+  | 'email'
+  | 'phone'
+  | 'dropdown'
+  | 'multiple_choice'
+  | 'yes_no'
+  | 'checkbox'
+  | 'gps';
+
+export interface MembershipFieldCondition {
+  fieldKey: string;
+  operator: 'equals' | 'not_equals';
+  value: string;
+}
+
+export interface MembershipFormField {
+  id: string;
+  key: string;
+  isCore?: boolean;
+  label: string;
+  type: MembershipFormFieldType;
+  required: boolean;
+  enabled: boolean;
+  hidden: boolean;
+  order: number;
+  helpText?: string;
+  placeholder?: string;
+  options?: string[];
+  allowOther?: boolean;
+  otherFieldKey?: string;
+  otherLabel?: string;
+  dependsOn?: MembershipFieldCondition;
+  width?: 'full' | 'half';
+}
+
+export interface MembershipFormSection {
+  id: string;
+  key: string;
+  title: string;
+  subtitle?: string;
+  instructions?: string;
+  order: number;
+  hidden: boolean;
+  fields: MembershipFormField[];
+}
+
+export interface MembershipFormConfig {
+  id: string;
+  organizationTitle: string;
+  formTitle: string;
+  introText: string;
+  version: number;
+  status: 'draft' | 'published';
+  sections: MembershipFormSection[];
+  publishedAt?: string;
+  publishedBy?: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface MembershipDraft {
+  id: string;
+  memberId?: string;
+  householdId?: string;
+  assemblyId: string;
+  assemblyName: string;
+  displayName: string;
+  values: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+  recordedByUserId: string;
+  recordedByName: string;
 }
 
 export interface LocalAssembly {
@@ -691,6 +847,7 @@ export interface SyncQueueItem {
     | 'household'
     | 'member'
     | 'household_link'
+    | 'member_relationship'
     | 'officer'
     | 'attendance'
     | 'visitation_plan'
@@ -701,7 +858,8 @@ export interface SyncQueueItem {
     | 'welfare_event'
     | 'report_return'
     | 'minutes'
-    | 'document';
+    | 'document'
+    | 'membership_form_config';
   entityId: string;
   operation: 'upsert' | 'delete';
   payload: unknown;

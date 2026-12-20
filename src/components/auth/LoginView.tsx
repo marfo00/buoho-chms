@@ -1,11 +1,20 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, User as UserIcon, ShieldCheck, AlertCircle, ArrowRight } from 'lucide-react';
+import { Eye, EyeOff, Lock, User as UserIcon, ShieldCheck, AlertCircle, ArrowRight, Database, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { ChurchLogo } from '../common/ChurchLogo';
 
 export const LoginView: React.FC = () => {
-  const { login, setupInitialAdmin, needsSetup, authLoading } = useAuth();
+  const {
+    login,
+    setupInitialAdmin,
+    needsSetup,
+    persistenceReady,
+    missingEnvVars,
+    configError,
+    authLoading,
+    refreshAuthStatus,
+  } = useAuth();
   const settings = storageService.getSettings();
 
   const [mode, setMode] = useState<'login' | 'setup'>('login');
@@ -17,8 +26,16 @@ export const LoginView: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [retryingStatus, setRetryingStatus] = useState(false);
 
-  const showSetupForm = needsSetup && mode === 'setup';
+  const showConfigError = !authLoading && !persistenceReady;
+  const showSetupForm = persistenceReady && needsSetup && mode === 'setup';
+
+  const handleRetryStatus = async () => {
+    setRetryingStatus(true);
+    await refreshAuthStatus();
+    setRetryingStatus(false);
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,7 +121,47 @@ export const LoginView: React.FC = () => {
           </div>
 
           <div className="bg-white border border-slate-200 rounded-2xl p-7 sm:p-8 shadow-xs">
-            {needsSetup && !authLoading && (
+            {showConfigError ? (
+              <div className="space-y-4">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700">
+                  <Database className="w-4 h-4" />
+                  Database Configuration Required
+                </div>
+                <h2 className="text-xl font-bold tracking-tight text-slate-900">
+                  Permanent Auth Storage Unavailable
+                </h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {configError ||
+                    'This deployment cannot verify administrator accounts because permanent Supabase database credentials are missing.'}
+                </p>
+                {missingEnvVars.length > 0 && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                      Missing Environment Variables
+                    </div>
+                    <ul className="space-y-1 text-xs font-mono text-amber-900">
+                      {missingEnvVars.map((envName) => (
+                        <li key={envName}>&middot; {envName}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+                  Run <span className="font-mono text-slate-800">supabase/migrations/003_permanent_auth_and_family_relationships.sql</span> in Supabase, add the server variables above in Vercel, and redeploy. Existing accounts are never deleted.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleRetryStatus()}
+                  disabled={retryingStatus}
+                  className="w-full h-11 bg-[#0B1B4F] hover:bg-[#12307D] disabled:opacity-60 text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <RefreshCw className={`w-4 h-4 ${retryingStatus ? 'animate-spin' : ''}`} />
+                  {retryingStatus ? 'Checking...' : 'Retry Connection'}
+                </button>
+              </div>
+            ) : (
+              <>
+            {persistenceReady && needsSetup && !authLoading && (
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl mb-5">
                 <button
                   type="button"
@@ -244,7 +301,7 @@ export const LoginView: React.FC = () => {
                   </p>
                 </div>
 
-                {needsSetup && !authLoading && (
+                {persistenceReady && needsSetup && !authLoading && (
                   <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
                     <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
                     <div>
@@ -322,6 +379,8 @@ export const LoginView: React.FC = () => {
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
+            )}
+              </>
             )}
           </div>
 

@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Home, MapPin, Plus, Users, CheckCircle2, Lock, ExternalLink, Edit3, Trash2, Crosshair } from 'lucide-react';
+import { Home, MapPin, Plus, Users, CheckCircle2, Lock, ExternalLink, Edit3, Trash2, Crosshair, ChevronRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { Household, HouseholdMemberLink, Member, VerificationStatus } from '../../types/chms';
 import { Modal } from '../common/Modal';
 import { PersonAvatar } from '../common/PersonAvatar';
 import { useToast } from '../common/ToastProvider';
+import { MembershipRegistrationForm } from '../members/MembershipRegistrationForm';
+import { MemberProfileView } from '../members/MemberProfileView';
 
 export const HouseholdsDirectoryView: React.FC<{
   searchQuery?: string;
@@ -26,6 +28,10 @@ export const HouseholdsDirectoryView: React.FC<{
   const [editForm, setEditForm] = useState<Household | null>(null);
   const [gpsLat, setGpsLat] = useState('');
   const [gpsLng, setGpsLng] = useState('');
+  const [registerInHousehold, setRegisterInHousehold] = useState<Household | null>(null);
+  const [activeMemberProfile, setActiveMemberProfile] = useState<Member | null>(null);
+  const [profileHistory, setProfileHistory] = useState<Member[]>([]);
+  const [editingMember, setEditingMember] = useState<Member | null>(null);
 
   const assemblies = storageService.getAssemblies();
   const canViewGps = isSuperadmin || hasPermission('households.gps');
@@ -409,8 +415,19 @@ export const HouseholdsDirectoryView: React.FC<{
             )}
 
             <div>
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5">
-                <Users className="w-3.5 h-3.5" /> Linked Household Members ({selectedMembers.length})
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wider">
+                  <Users className="w-3.5 h-3.5" /> Linked Household Members ({selectedMembers.length})
+                </div>
+                {(isSuperadmin || hasPermission('members.create')) && (
+                  <button
+                    type="button"
+                    onClick={() => setRegisterInHousehold(selectedHousehold)}
+                    className="h-8 px-3 bg-[#0B1B4F] hover:bg-[#12307D] text-white text-[11px] font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3 text-[#F8C300]" /> Register Member in Household
+                  </button>
+                )}
               </div>
               {selectedMembers.length === 0 ? (
                 <div className="text-xs text-slate-500 py-4 text-center bg-slate-50 rounded-xl">
@@ -419,7 +436,15 @@ export const HouseholdsDirectoryView: React.FC<{
               ) : (
                 <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
                   {selectedMembers.map(({ link, member }) => (
-                    <div key={member.id} className="px-4 py-3 flex items-center gap-3 bg-white">
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() => {
+                        setProfileHistory([]);
+                        setActiveMemberProfile(member);
+                      }}
+                      className="w-full px-4 py-3 flex items-center gap-3 bg-white hover:bg-slate-50 text-left cursor-pointer transition-colors"
+                    >
                       <PersonAvatar name={member.fullName} photoUrl={member.photoUrl} size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-semibold text-slate-900 truncate">{member.fullName}</div>
@@ -428,7 +453,8 @@ export const HouseholdsDirectoryView: React.FC<{
                         </div>
                       </div>
                       <div className="text-xs text-slate-600 font-mono shrink-0">{member.phone || '—'}</div>
-                    </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
                   ))}
                 </div>
               )}
@@ -517,6 +543,94 @@ export const HouseholdsDirectoryView: React.FC<{
               <textarea rows={2} value={editForm.notes || ''} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} className="w-full p-3 border border-slate-200 rounded-xl" />
             </div>
           </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(registerInHousehold)}
+        onClose={() => setRegisterInHousehold(null)}
+        title={
+          registerInHousehold
+            ? `Register Member — ${registerInHousehold.name}`
+            : 'Register Member in Household'
+        }
+        maxWidth="2xl"
+      >
+        {registerInHousehold && (
+          <MembershipRegistrationForm
+            defaultHouseholdId={registerInHousehold.id}
+            onCancel={() => setRegisterInHousehold(null)}
+          />
+        )}
+      </Modal>
+
+      {/* Connected 8-tab Member Profile Modal from Household */}
+      <Modal
+        open={Boolean(activeMemberProfile)}
+        onClose={() => { setActiveMemberProfile(null); setProfileHistory([]); }}
+        title={activeMemberProfile?.fullName || 'Member Profile'}
+        subtitle={activeMemberProfile ? `${activeMemberProfile.localAssemblyName} · ${activeMemberProfile.memberType || activeMemberProfile.membershipStatus}` : ''}
+        maxWidth="2xl"
+      >
+        {activeMemberProfile && (
+          <MemberProfileView
+            member={activeMemberProfile}
+            household={
+              activeMemberProfile.householdId
+                ? households.find((h) => h.id === activeMemberProfile.householdId) || null
+                : null
+            }
+            canEdit={isSuperadmin || hasPermission('members.edit')}
+            onEdit={() => {
+              const target = activeMemberProfile;
+              setActiveMemberProfile(null);
+              setProfileHistory([]);
+              setEditingMember(target);
+            }}
+            onSelectMember={(next) => {
+              setProfileHistory((prev) => [...prev, activeMemberProfile]);
+              setActiveMemberProfile(next);
+            }}
+            onBack={
+              profileHistory.length > 0
+                ? () => {
+                    const prevMember = profileHistory[profileHistory.length - 1];
+                    setProfileHistory((prev) => prev.slice(0, -1));
+                    setActiveMemberProfile(prevMember);
+                  }
+                : undefined
+            }
+            backLabel={
+              profileHistory.length > 0
+                ? `Back to ${profileHistory[profileHistory.length - 1].fullName}`
+                : undefined
+            }
+            onRegisterFamilyMember={(hhId) => {
+              const hh = hhId ? households.find((x) => x.id === hhId) || null : selectedHousehold;
+              setActiveMemberProfile(null);
+              setProfileHistory([]);
+              if (hh) setRegisterInHousehold(hh);
+            }}
+          />
+        )}
+      </Modal>
+
+      {/* Edit Member Modal opened from Household Profile */}
+      <Modal
+        open={Boolean(editingMember)}
+        onClose={() => setEditingMember(null)}
+        title={editingMember ? `Edit Member: ${editingMember.fullName}` : 'Edit Member'}
+        maxWidth="2xl"
+      >
+        {editingMember && (
+          <MembershipRegistrationForm
+            editingMember={editingMember}
+            onSaved={(saved) => {
+              setEditingMember(null);
+              setActiveMemberProfile(saved);
+            }}
+            onCancel={() => setEditingMember(null)}
+          />
         )}
       </Modal>
     </div>

@@ -18,6 +18,8 @@ import { HouseholdCollectionView } from './components/collection/HouseholdCollec
 import { HouseholdsDirectoryView } from './components/households/HouseholdsDirectoryView';
 import { MembersDirectoryView } from './components/members/MembersDirectoryView';
 import { NewMembersView } from './components/members/NewMembersView';
+import { MembershipRegistrationForm } from './components/members/MembershipRegistrationForm';
+import { MembershipFormBuilderView } from './components/members/MembershipFormBuilderView';
 import { OfficersDirectoryView } from './components/officers/OfficersDirectoryView';
 import { LocalAssembliesView } from './components/locals/LocalAssembliesView';
 import { ChurchDataView } from './components/churchdata/ChurchDataView';
@@ -47,7 +49,9 @@ const TAB_TITLES: Record<string, string> = {
   collection: 'Household Data Collection',
   households: 'Households Directory',
   members: 'Church Members Directory',
+  membership_registration: 'Church Membership Registration Form',
   new_members: 'New Members & Converts',
+  form_config: 'Membership Form Configuration',
   officers: 'Church Officers Directory',
   locals: 'Local Assemblies Register',
   church_data: 'District Data & Ministries',
@@ -98,6 +102,10 @@ const MainAppContent: React.FC = () => {
       case 'audit':
       case 'settings':
         return effectiveRole === 'superadmin';
+      case 'form_config':
+        return effectiveRole === 'superadmin' || hasPermission('membership_form.configure');
+      case 'membership_registration':
+        return hasPermission('members.create');
       case 'collection':
         return hasPermission('households.create');
       case 'households':
@@ -168,6 +176,10 @@ const MainAppContent: React.FC = () => {
         return <HouseholdsDirectoryView searchQuery={searchQuery} onNavigate={handleSelectTab} />;
       case 'members':
         return <MembersDirectoryView searchQuery={searchQuery} />;
+      case 'membership_registration':
+        return <MembershipRegistrationForm />;
+      case 'form_config':
+        return <MembershipFormBuilderView />;
       case 'new_members':
         return <NewMembersView searchQuery={searchQuery} />;
       case 'officers':

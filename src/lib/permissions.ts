@@ -17,6 +17,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     'users.manage', 'roles.manage', 'settings.manage', 'audit.view',
     'assemblies.view', 'assemblies.manage', 'districts.view', 'districts.manage',
     'pastoral.view', 'pastoral.edit',
+    'membership_form.configure',
   ],
   district_pastor: [
     'members.view', 'members.create', 'members.edit',

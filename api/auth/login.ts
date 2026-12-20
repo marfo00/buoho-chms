@@ -1,11 +1,13 @@
 import {
   applySecurityHeaders,
+  assertAuthStorageReady,
+  AuthConfigError,
   checkLoginRateLimit,
   createSessionToken,
+  findUserByUsername,
   GenericReq,
   GenericRes,
   getClientKey,
-  loadUsers,
   parseJsonBody,
   sanitizeUser,
   upsertUser,
@@ -23,6 +25,8 @@ export default async function handler(req: GenericReq, res: GenericRes) {
   }
 
   try {
+    assertAuthStorageReady();
+
     const body = parseJsonBody(req.body);
     const username = String(body.username || '').trim().toLowerCase();
     const password = String(body.password || '');
@@ -30,8 +34,7 @@ export default async function handler(req: GenericReq, res: GenericRes) {
       return res.status(400).json({ error: 'Username and password are required.' });
     }
 
-    const users = await loadUsers();
-    const found = users.find((u) => u.username.toLowerCase() === username);
+    const found = await findUserByUsername(username);
     if (!found) {
       return res.status(401).json({ error: 'Invalid username or password.' });
     }
@@ -44,14 +47,14 @@ export default async function handler(req: GenericReq, res: GenericRes) {
       return res.status(401).json({ error: 'Invalid username or password.' });
     }
 
-    const updated = { ...found, lastLogin: new Date().toISOString() };
-    await upsertUser(updated);
+    const updated = await upsertUser({ ...found, lastLogin: new Date().toISOString() });
 
     return res.status(200).json({
       token: createSessionToken(updated),
       user: sanitizeUser(updated),
     });
   } catch (err) {
-    return res.status(500).json({ error: err instanceof Error ? err.message : 'Login failed' });
+    const status = err instanceof AuthConfigError ? 503 : 500;
+    return res.status(status).json({ error: err instanceof Error ? err.message : 'Login failed' });
   }
 }

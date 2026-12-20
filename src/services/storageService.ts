@@ -12,6 +12,11 @@ import {
   HouseholdMemberLink,
   LocalAssembly,
   Member,
+  MemberChangeEntry,
+  MemberRelationship,
+  MemberRelationshipType,
+  MembershipDraft,
+  MembershipFormConfig,
   Ministry,
   MinistryMember,
   MinutesRecord,
@@ -37,6 +42,8 @@ import {
   INITIAL_SETTINGS,
   INITIAL_WELFARE_EVENTS,
 } from '../data/seedData';
+import { computeMemberChanges, createDefaultMembershipFormConfig } from '../data/defaultMembershipForm';
+import { detectRelationshipConflict } from '../lib/relationshipUtils';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { indexedDbService } from './indexedDbService';
 
@@ -47,6 +54,7 @@ const KEYS = {
   HOUSEHOLDS: 'chms_v2_households',
   HOUSEHOLD_LINKS: 'chms_v2_household_links',
   MEMBERS: 'chms_v2_members',
+  MEMBER_RELATIONSHIPS: 'chms_v2_member_relationships',
   MINISTRIES: 'chms_v2_ministries',
   MINISTRY_MEMBERS: 'chms_v2_ministry_members',
   ATTENDANCE: 'chms_v2_attendance',
@@ -63,7 +71,180 @@ const KEYS = {
   DOCUMENTS: 'chms_v2_documents',
   TEMPLATES: 'chms_v2_templates',
   AUDIT: 'chms_v2_audit',
+  MEMBERSHIP_FORM_CONFIG: 'chms_v2_membership_form_config',
+  MEMBERSHIP_FORM_DRAFT: 'chms_v2_membership_form_draft',
+  MEMBERSHIP_DRAFTS: 'chms_v2_membership_drafts',
 };
+
+function mapMemberRowToModel(r: Record<string, unknown>): Member {
+  const membershipStatus = (r.membership_status as Member['membershipStatus']) || 'Full Member';
+  const rawType = r.member_type ? String(r.member_type) : undefined;
+  const memberType: Member['memberType'] =
+    rawType === 'New Convert' || rawType === 'Member'
+      ? rawType
+      : membershipStatus === 'New Convert'
+      ? 'New Convert'
+      : 'Member';
+  return {
+    id: String(r.id),
+    memberCode: r.member_code ? String(r.member_code) : undefined,
+    fullName: String(r.full_name || ''),
+    firstName: r.first_name ? String(r.first_name) : undefined,
+    middleName: r.middle_name ? String(r.middle_name) : undefined,
+    lastName: r.last_name ? String(r.last_name) : undefined,
+    gender: (r.gender as Member['gender']) || 'Unknown',
+    dateOfBirth: r.date_of_birth ? String(r.date_of_birth) : undefined,
+    placeOfBirth: r.place_of_birth ? String(r.place_of_birth) : undefined,
+    hometown: r.hometown ? String(r.hometown) : undefined,
+    approximateAge: r.approximate_age != null ? Number(r.approximate_age) : undefined,
+    nationality: r.nationality ? String(r.nationality) : undefined,
+    phone: String(r.phone || ''),
+    alternatePhone: r.alternate_phone ? String(r.alternate_phone) : undefined,
+    email: r.email ? String(r.email) : undefined,
+    householdId: r.household_id ? String(r.household_id) : undefined,
+    relationshipToHead: r.relationship_to_head as Member['relationshipToHead'],
+    localAssemblyId: String(r.local_assembly_id || ''),
+    localAssemblyName: String(r.local_assembly_name || ''),
+    districtId: String(r.district_id || 'dist-buoho'),
+    memberType,
+    membershipStatus,
+    ageClass: (r.age_class as Member['ageClass']) || 'Adult',
+    dateJoined: String(r.date_joined || ''),
+    dateConverted: r.date_converted ? String(r.date_converted) : undefined,
+    dateBaptized: r.date_baptized ? String(r.date_baptized) : undefined,
+    previousChurch: r.previous_church ? String(r.previous_church) : undefined,
+    address: String(r.address || ''),
+    addressLine1: r.address_line_1 ? String(r.address_line_1) : undefined,
+    streetName: r.street_name ? String(r.street_name) : undefined,
+    cityTown: r.city_town ? String(r.city_town) : undefined,
+    community: r.community ? String(r.community) : undefined,
+    digitalAddress: r.digital_address ? String(r.digital_address) : undefined,
+    gpsAddress: r.gps_address ? String(r.gps_address) : undefined,
+    gps:
+      r.gps_lat != null && r.gps_lng != null
+        ? {
+            latitude: Number(r.gps_lat),
+            longitude: Number(r.gps_lng),
+            accuracy: r.gps_accuracy != null ? Number(r.gps_accuracy) : undefined,
+            capturedAt: String(r.gps_captured_at || r.updated_at || new Date().toISOString()),
+          }
+        : undefined,
+    educationLevel: r.education_level ? String(r.education_level) : undefined,
+    educationOther: r.education_other ? String(r.education_other) : undefined,
+    occupation: r.occupation ? String(r.occupation) : undefined,
+    employmentStatus: r.employment_status ? String(r.employment_status) : undefined,
+    skills: Array.isArray(r.skills) ? r.skills.map(String) : undefined,
+    maritalStatus: r.marital_status ? String(r.marital_status) : undefined,
+    emergencyContactName: r.emergency_contact_name ? String(r.emergency_contact_name) : undefined,
+    emergencyContactPhone: r.emergency_contact_phone ? String(r.emergency_contact_phone) : undefined,
+    nextOfKinName: r.next_of_kin_name ? String(r.next_of_kin_name) : undefined,
+    nextOfKinPhone: r.next_of_kin_phone ? String(r.next_of_kin_phone) : undefined,
+    waterBaptized: Boolean(r.water_baptized),
+    waterBaptismPlace: r.water_baptism_place ? String(r.water_baptism_place) : undefined,
+    waterBaptismDistrictOrChurch: r.water_baptism_district_or_church ? String(r.water_baptism_district_or_church) : undefined,
+    waterBaptismMinister: r.water_baptism_minister ? String(r.water_baptism_minister) : undefined,
+    holyGhostBaptized: Boolean(r.holy_ghost_baptized),
+    holySpiritBaptismDate: r.holy_spirit_baptism_date ? String(r.holy_spirit_baptism_date) : undefined,
+    dedicated: r.dedicated != null ? Boolean(r.dedicated) : undefined,
+    dedicationDate: r.dedication_date ? String(r.dedication_date) : undefined,
+    dedicationMinister: r.dedication_minister ? String(r.dedication_minister) : undefined,
+    dedicationChurch: r.dedication_church ? String(r.dedication_church) : undefined,
+    communicant: Boolean(r.communicant),
+    photoUrl: r.photo_url ? String(r.photo_url) : undefined,
+    pastoralNotes: r.pastoral_notes ? String(r.pastoral_notes) : undefined,
+    lastVisited: r.last_visited ? String(r.last_visited) : undefined,
+    followUpNeeded: Boolean(r.follow_up_needed),
+    customFields: r.custom_fields && typeof r.custom_fields === 'object' ? (r.custom_fields as Record<string, unknown>) : undefined,
+    changeHistory: Array.isArray(r.change_history) ? (r.change_history as MemberChangeEntry[]) : undefined,
+    formConfigVersion: r.form_config_version != null ? Number(r.form_config_version) : undefined,
+    isDraft: Boolean(r.is_draft),
+    verificationStatus: (r.verification_status as Member['verificationStatus']) || 'Unverified',
+    verificationIssues: Array.isArray(r.verification_issues) ? r.verification_issues.map(String) : undefined,
+    syncStatus: 'synced',
+    dataOrigin: (r.data_origin as Member['dataOrigin']) || 'manual',
+    recordedBy: r.recorded_by ? String(r.recorded_by) : undefined,
+    createdAt: String(r.created_at || new Date().toISOString()),
+    updatedAt: String(r.updated_at || new Date().toISOString()),
+  };
+}
+
+function mapMemberModelToRow(m: Member): Record<string, unknown> {
+  return {
+    id: m.id,
+    member_code: m.memberCode || null,
+    full_name: m.fullName,
+    first_name: m.firstName || null,
+    middle_name: m.middleName || null,
+    last_name: m.lastName || null,
+    gender: m.gender || 'Unknown',
+    date_of_birth: m.dateOfBirth || null,
+    place_of_birth: m.placeOfBirth || null,
+    hometown: m.hometown || null,
+    approximate_age: m.approximateAge ?? null,
+    nationality: m.nationality || null,
+    phone: m.phone || '',
+    alternate_phone: m.alternatePhone || null,
+    email: m.email || null,
+    household_id: m.householdId || null,
+    relationship_to_head: m.relationshipToHead || null,
+    local_assembly_id: m.localAssemblyId,
+    local_assembly_name: m.localAssemblyName,
+    district_id: m.districtId,
+    member_type: m.memberType || (m.membershipStatus === 'New Convert' ? 'New Convert' : 'Member'),
+    membership_status: m.membershipStatus,
+    age_class: m.ageClass,
+    date_joined: m.dateJoined || null,
+    date_converted: m.dateConverted || null,
+    date_baptized: m.dateBaptized || null,
+    previous_church: m.previousChurch || null,
+    address: m.address || '',
+    address_line_1: m.addressLine1 || null,
+    street_name: m.streetName || null,
+    city_town: m.cityTown || null,
+    community: m.community || null,
+    digital_address: m.digitalAddress || null,
+    gps_address: m.gpsAddress || null,
+    gps_lat: m.gps?.latitude ?? null,
+    gps_lng: m.gps?.longitude ?? null,
+    gps_accuracy: m.gps?.accuracy ?? null,
+    gps_captured_at: m.gps?.capturedAt || null,
+    education_level: m.educationLevel || null,
+    education_other: m.educationOther || null,
+    occupation: m.occupation || null,
+    employment_status: m.employmentStatus || null,
+    skills: m.skills || [],
+    marital_status: m.maritalStatus || null,
+    emergency_contact_name: m.emergencyContactName || null,
+    emergency_contact_phone: m.emergencyContactPhone || null,
+    next_of_kin_name: m.nextOfKinName || null,
+    next_of_kin_phone: m.nextOfKinPhone || null,
+    water_baptized: Boolean(m.waterBaptized),
+    water_baptism_place: m.waterBaptismPlace || null,
+    water_baptism_district_or_church: m.waterBaptismDistrictOrChurch || null,
+    water_baptism_minister: m.waterBaptismMinister || null,
+    holy_ghost_baptized: Boolean(m.holyGhostBaptized),
+    holy_spirit_baptism_date: m.holySpiritBaptismDate || null,
+    dedicated: m.dedicated ?? null,
+    dedication_date: m.dedicationDate || null,
+    dedication_minister: m.dedicationMinister || null,
+    dedication_church: m.dedicationChurch || null,
+    communicant: Boolean(m.communicant),
+    photo_url: m.photoUrl || null,
+    pastoral_notes: m.pastoralNotes || null,
+    last_visited: m.lastVisited || null,
+    follow_up_needed: Boolean(m.followUpNeeded),
+    custom_fields: m.customFields || {},
+    change_history: m.changeHistory || [],
+    form_config_version: m.formConfigVersion ?? null,
+    is_draft: Boolean(m.isDraft),
+    verification_status: m.verificationStatus,
+    verification_issues: m.verificationIssues || [],
+    data_origin: m.dataOrigin,
+    recorded_by: m.recordedBy || null,
+    created_at: m.createdAt,
+    updated_at: m.updatedAt,
+  };
+}
 
 const emitUpdate = () => {
   window.dispatchEvent(new CustomEvent('chms-data-updated'));
@@ -136,6 +317,7 @@ class StorageService {
     this.seedIfMissing(KEYS.HOUSEHOLDS, [] as Household[]);
     this.seedIfMissing(KEYS.HOUSEHOLD_LINKS, [] as HouseholdMemberLink[]);
     this.seedIfMissing(KEYS.MEMBERS, INITIAL_MEMBERS);
+    this.seedIfMissing(KEYS.MEMBER_RELATIONSHIPS, [] as MemberRelationship[]);
     this.seedIfMissing(KEYS.MINISTRIES, INITIAL_MINISTRIES);
     this.seedIfMissing(KEYS.MINISTRY_MEMBERS, [] as MinistryMember[]);
     this.seedIfMissing(KEYS.ATTENDANCE, INITIAL_ATTENDANCE);
@@ -152,6 +334,8 @@ class StorageService {
     this.seedIfMissing(KEYS.DOCUMENTS, [] as DocumentRecord[]);
     this.seedIfMissing(KEYS.TEMPLATES, INITIAL_REPORT_TEMPLATES);
     this.seedIfMissing(KEYS.AUDIT, INITIAL_AUDIT_LOGS);
+    this.seedIfMissing(KEYS.MEMBERSHIP_FORM_CONFIG, createDefaultMembershipFormConfig());
+    this.seedIfMissing(KEYS.MEMBERSHIP_DRAFTS, [] as MembershipDraft[]);
 
     if (isSupabaseConfigured()) {
       void this.syncFromSupabase();
@@ -311,39 +495,95 @@ class StorageService {
       }
 
       if (membersRes.data && membersRes.data.length > 0) {
-        const mapped: Member[] = membersRes.data.map((r: Record<string, unknown>) => ({
-          id: String(r.id),
-          memberCode: r.member_code ? String(r.member_code) : undefined,
-          fullName: String(r.full_name),
-          gender: (r.gender as Member['gender']) || 'Unknown',
-          dateOfBirth: r.date_of_birth ? String(r.date_of_birth) : undefined,
-          phone: String(r.phone || ''),
-          email: r.email ? String(r.email) : undefined,
-          householdId: r.household_id ? String(r.household_id) : undefined,
-          relationshipToHead: r.relationship_to_head as Member['relationshipToHead'],
-          localAssemblyId: String(r.local_assembly_id || ''),
-          localAssemblyName: String(r.local_assembly_name || ''),
-          districtId: String(r.district_id || 'dist-buoho'),
-          membershipStatus: (r.membership_status as Member['membershipStatus']) || 'Full Member',
-          ageClass: (r.age_class as Member['ageClass']) || 'Adult',
-          dateJoined: String(r.date_joined || ''),
-          address: String(r.address || ''),
-          occupation: r.occupation ? String(r.occupation) : undefined,
-          maritalStatus: r.marital_status ? String(r.marital_status) : undefined,
-          waterBaptized: Boolean(r.water_baptized),
-          holyGhostBaptized: Boolean(r.holy_ghost_baptized),
-          communicant: Boolean(r.communicant),
-          photoUrl: r.photo_url ? String(r.photo_url) : undefined,
-          pastoralNotes: r.pastoral_notes ? String(r.pastoral_notes) : undefined,
-          lastVisited: r.last_visited ? String(r.last_visited) : undefined,
-          followUpNeeded: Boolean(r.follow_up_needed),
-          verificationStatus: (r.verification_status as Member['verificationStatus']) || 'Unverified',
-          syncStatus: 'synced',
-          dataOrigin: (r.data_origin as Member['dataOrigin']) || 'manual',
-          createdAt: String(r.created_at || new Date().toISOString()),
-          updatedAt: String(r.updated_at || new Date().toISOString()),
-        }));
+        const mapped: Member[] = membersRes.data.map((r: Record<string, unknown>) => mapMemberRowToModel(r));
         this.setItem(KEYS.MEMBERS, mapped);
+      }
+
+      // Optionally sync configurable membership form & drafts (safe if migration 002 not yet applied)
+      try {
+        const { data: cfgRows, error: cfgErr } = await supabase
+          .from('membership_form_configs')
+          .select('*')
+          .eq('status', 'published')
+          .order('version', { ascending: false })
+          .limit(1);
+        if (!cfgErr && cfgRows && cfgRows.length > 0) {
+          const row = cfgRows[0] as Record<string, unknown>;
+          const remoteCfg: MembershipFormConfig = {
+            id: String(row.id),
+            organizationTitle: String(row.organization_title || 'THE CHURCH OF PENTECOST'),
+            formTitle: String(row.form_title || 'CHURCH MEMBERSHIP REGISTRATION FORM'),
+            introText: String(row.intro_text || ''),
+            version: Number(row.version || 1),
+            status: (row.status as 'draft' | 'published') || 'published',
+            sections: Array.isArray(row.sections) ? (row.sections as MembershipFormConfig['sections']) : [],
+            publishedAt: row.published_at ? String(row.published_at) : undefined,
+            publishedBy: row.published_by ? String(row.published_by) : undefined,
+            updatedAt: String(row.updated_at || new Date().toISOString()),
+            updatedBy: row.updated_by ? String(row.updated_by) : undefined,
+          };
+          if (remoteCfg.sections.length > 0) {
+            this.setItem(KEYS.MEMBERSHIP_FORM_CONFIG, remoteCfg);
+          }
+        }
+      } catch {
+        // Ignore if table not yet migrated
+      }
+
+      try {
+        const { data: draftRows, error: draftErr } = await supabase
+          .from('membership_drafts')
+          .select('*')
+          .order('updated_at', { ascending: false });
+        if (!draftErr && draftRows) {
+          const mappedDrafts: MembershipDraft[] = draftRows.map((d: Record<string, unknown>) => ({
+            id: String(d.id),
+            memberId: d.member_id ? String(d.member_id) : undefined,
+            householdId: d.household_id ? String(d.household_id) : undefined,
+            assemblyId: String(d.assembly_id || ''),
+            assemblyName: String(d.assembly_name || ''),
+            displayName: String(d.display_name || 'Untitled Registration Draft'),
+            values: d.values && typeof d.values === 'object' ? (d.values as Record<string, unknown>) : {},
+            createdAt: String(d.created_at || new Date().toISOString()),
+            updatedAt: String(d.updated_at || new Date().toISOString()),
+            recordedByUserId: String(d.recorded_by_user_id || ''),
+            recordedByName: String(d.recorded_by_name || ''),
+          }));
+          if (mappedDrafts.length > 0) {
+            this.setItem(KEYS.MEMBERSHIP_DRAFTS, mappedDrafts);
+          }
+        }
+      } catch {
+        // Ignore if table not yet migrated
+      }
+
+      // Optionally sync relational member_relationships (safe if migration 003 not yet applied)
+      try {
+        const { data: relRows, error: relErr } = await supabase
+          .from('member_relationships')
+          .select('*');
+        if (!relErr && relRows) {
+          const mappedRels: MemberRelationship[] = relRows.map((r: Record<string, unknown>) => ({
+            id: String(r.id),
+            districtId: String(r.district_id || 'dist-buoho'),
+            localAssemblyId: String(r.local_assembly_id || ''),
+            personId: String(r.person_id),
+            relatedMemberId: String(r.related_member_id),
+            relationshipType: (r.relationship_type as MemberRelationshipType) || 'Relative',
+            isPrimary: Boolean(r.is_primary),
+            startDate: r.start_date ? String(r.start_date) : undefined,
+            endDate: r.end_date ? String(r.end_date) : undefined,
+            notes: r.notes ? String(r.notes) : undefined,
+            createdBy: r.created_by ? String(r.created_by) : undefined,
+            createdAt: String(r.created_at || new Date().toISOString()),
+            updatedAt: String(r.updated_at || new Date().toISOString()),
+          }));
+          if (mappedRels.length > 0) {
+            this.setItem(KEYS.MEMBER_RELATIONSHIPS, mappedRels);
+          }
+        }
+      } catch {
+        // Ignore if table not yet migrated
       }
 
       if (attendanceRes.data && attendanceRes.data.length > 0) {
@@ -626,16 +866,136 @@ class StorageService {
     const list = this.getMembers();
     const idx = list.findIndex((m) => m.id === member.id);
     if (idx === -1) return;
+    const prev = list[idx];
+    const diffs = computeMemberChanges(prev, member);
+    const nextHistory: MemberChangeEntry[] = [...(prev.changeHistory || [])];
+    if (diffs.length > 0) {
+      nextHistory.unshift({
+        id: makeId('chg'),
+        timestamp: new Date().toISOString(),
+        userId: actor?.id || 'system',
+        userName: actor?.name || 'System',
+        userRole: actor?.role || 'system',
+        changes: diffs,
+      });
+    }
     const saved: Member = {
       ...member,
+      changeHistory: nextHistory.slice(0, 100),
       syncStatus: isSupabaseConfigured() ? 'pending_sync' : 'saved_local',
       updatedAt: new Date().toISOString(),
     };
     list[idx] = saved;
     this.setItem(KEYS.MEMBERS, list);
     void this.enqueueRemote('member', saved.id, 'upsert', saved);
-    this.addAuditLog(actor, 'Member Updated', 'Members', `Updated ${saved.fullName} (${saved.localAssemblyName}).`, 'info');
+    this.addAuditLog(
+      actor,
+      'Member Updated',
+      'Members',
+      `Updated ${saved.fullName} (${saved.localAssemblyName})${diffs.length > 0 ? ` — ${diffs.length} field(s) changed` : ''}.`,
+      'info'
+    );
     emitUpdate();
+  }
+
+  /**
+   * Saves a new or edited member and attempts direct Supabase confirmation when configured.
+   * Only reports mode='supabase' when the database confirms the write.
+   */
+  public async saveMemberWithConfirmation(
+    member: Member,
+    isEdit: boolean,
+    actor?: User | null
+  ): Promise<{ ok: boolean; mode: 'supabase' | 'local'; member: Member; error?: string }> {
+    const now = new Date().toISOString();
+    const list = this.getMembers();
+    const existingIdx = list.findIndex((m) => m.id === member.id);
+    let nextHistory: MemberChangeEntry[] = member.changeHistory || [];
+    let diffsCount = 0;
+
+    if (isEdit && existingIdx >= 0) {
+      const prev = list[existingIdx];
+      const diffs = computeMemberChanges(prev, member);
+      diffsCount = diffs.length;
+      nextHistory = [...(prev.changeHistory || [])];
+      if (diffs.length > 0) {
+        nextHistory.unshift({
+          id: makeId('chg'),
+          timestamp: now,
+          userId: actor?.id || 'system',
+          userName: actor?.name || 'System',
+          userRole: actor?.role || 'system',
+          changes: diffs,
+        });
+      }
+    }
+
+    const baseMember: Member = {
+      ...member,
+      changeHistory: nextHistory.slice(0, 100),
+      createdAt: member.createdAt || now,
+      updatedAt: now,
+    };
+
+    if (isSupabaseConfigured() && supabase) {
+      try {
+        const { error } = await supabase
+          .from('members')
+          .upsert(mapMemberModelToRow(baseMember), { onConflict: 'id' });
+        if (error) {
+          const localFallback: Member = { ...baseMember, syncStatus: 'pending_sync' };
+          if (existingIdx >= 0) list[existingIdx] = localFallback;
+          else list.unshift(localFallback);
+          this.setItem(KEYS.MEMBERS, list);
+          void this.enqueueRemote('member', localFallback.id, 'upsert', localFallback);
+          this.addAuditLog(
+            actor,
+            isEdit ? 'Member Updated (Pending Sync)' : 'Member Registered (Pending Sync)',
+            'Members',
+            `${localFallback.fullName} saved locally — Supabase returned: ${error.message}`,
+            'warning'
+          );
+          emitUpdate();
+          return { ok: false, mode: 'local', member: localFallback, error: error.message };
+        }
+        const confirmed: Member = { ...baseMember, syncStatus: 'synced' };
+        if (existingIdx >= 0) list[existingIdx] = confirmed;
+        else list.unshift(confirmed);
+        this.setItem(KEYS.MEMBERS, list);
+        this.addAuditLog(
+          actor,
+          isEdit ? 'Member Updated' : 'Member Registered',
+          'Members',
+          `${confirmed.fullName} (${confirmed.memberType || confirmed.membershipStatus}) saved and confirmed in Supabase${diffsCount > 0 ? ` — ${diffsCount} field(s) changed` : ''}.`,
+          'info'
+        );
+        emitUpdate();
+        return { ok: true, mode: 'supabase', member: confirmed };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to reach Supabase.';
+        const localFallback: Member = { ...baseMember, syncStatus: 'pending_sync' };
+        if (existingIdx >= 0) list[existingIdx] = localFallback;
+        else list.unshift(localFallback);
+        this.setItem(KEYS.MEMBERS, list);
+        void this.enqueueRemote('member', localFallback.id, 'upsert', localFallback);
+        emitUpdate();
+        return { ok: false, mode: 'local', member: localFallback, error: msg };
+      }
+    }
+
+    const savedLocal: Member = { ...baseMember, syncStatus: 'saved_local' };
+    if (existingIdx >= 0) list[existingIdx] = savedLocal;
+    else list.unshift(savedLocal);
+    this.setItem(KEYS.MEMBERS, list);
+    this.addAuditLog(
+      actor,
+      isEdit ? 'Member Updated' : 'Member Registered',
+      'Members',
+      `${savedLocal.fullName} (${savedLocal.memberType || savedLocal.membershipStatus}) saved to local storage${diffsCount > 0 ? ` — ${diffsCount} field(s) changed` : ''}.`,
+      'info'
+    );
+    emitUpdate();
+    return { ok: true, mode: 'local', member: savedLocal };
   }
 
   public deleteMember(id: string, actor?: User | null): void {
@@ -644,9 +1004,355 @@ class StorageService {
     if (!target) return;
     this.setItem(KEYS.MEMBERS, list.filter((m) => m.id !== id));
     this.setItem(KEYS.HOUSEHOLD_LINKS, this.getHouseholdLinks().filter((l) => l.memberId !== id));
+    this.setItem(
+      KEYS.MEMBER_RELATIONSHIPS,
+      this.getMemberRelationships().filter((r) => r.personId !== id && r.relatedMemberId !== id)
+    );
     this.setItem(KEYS.MINISTRY_MEMBERS, this.getMinistryMembers().filter((mm) => mm.memberId !== id));
     void this.enqueueRemote('member', id, 'delete', { id });
     this.addAuditLog(actor, 'Member Deleted', 'Members', `Removed ${target.fullName} from ${target.localAssemblyName}.`, 'warning');
+    emitUpdate();
+  }
+
+  // Relational Family Relationships (single source of truth; bidirectional view computed in UI)
+  public getMemberRelationships(): MemberRelationship[] {
+    return this.getItem<MemberRelationship[]>(KEYS.MEMBER_RELATIONSHIPS, []);
+  }
+
+  public getRelationshipsForMember(memberId: string): MemberRelationship[] {
+    return this.getMemberRelationships().filter(
+      (r) => r.personId === memberId || r.relatedMemberId === memberId
+    );
+  }
+
+  public async saveMemberRelationshipWithConfirmation(
+    relationship: Omit<MemberRelationship, 'id' | 'createdAt' | 'updatedAt'> & {
+      id?: string;
+      createdAt?: string;
+    },
+    actor?: User | null
+  ): Promise<{ ok: boolean; mode: 'supabase' | 'local'; relationship?: MemberRelationship; error?: string }> {
+    const existing = this.getMemberRelationships();
+    const conflict = detectRelationshipConflict(
+      existing,
+      relationship.personId,
+      relationship.relatedMemberId,
+      relationship.relationshipType,
+      relationship.id
+    );
+    if (conflict) {
+      return { ok: false, mode: 'local', error: conflict };
+    }
+
+    const now = new Date().toISOString();
+    const isEdit = Boolean(relationship.id && existing.some((r) => r.id === relationship.id));
+    const saved: MemberRelationship = {
+      ...relationship,
+      id: relationship.id || makeId('rel'),
+      createdBy: relationship.createdBy || actor?.name || 'System',
+      createdAt: relationship.createdAt || now,
+      updatedAt: now,
+    };
+
+    const members = this.getMembers();
+    const pName = members.find((m) => m.id === saved.personId)?.fullName || saved.personId;
+    const rName = members.find((m) => m.id === saved.relatedMemberId)?.fullName || saved.relatedMemberId;
+
+    const writeLocal = () => {
+      const next = [...this.getMemberRelationships()];
+      const idx = next.findIndex((x) => x.id === saved.id);
+      if (idx >= 0) next[idx] = saved;
+      else next.unshift(saved);
+      this.setItem(KEYS.MEMBER_RELATIONSHIPS, next);
+    };
+
+    if (isSupabaseConfigured() && supabase) {
+      try {
+        const { error } = await supabase.from('member_relationships').upsert(
+          {
+            id: saved.id,
+            district_id: saved.districtId,
+            local_assembly_id: saved.localAssemblyId,
+            person_id: saved.personId,
+            related_member_id: saved.relatedMemberId,
+            relationship_type: saved.relationshipType,
+            is_primary: Boolean(saved.isPrimary),
+            start_date: saved.startDate || null,
+            end_date: saved.endDate || null,
+            notes: saved.notes || null,
+            created_by: saved.createdBy || null,
+            created_at: saved.createdAt,
+            updated_at: saved.updatedAt,
+          },
+          { onConflict: 'id' }
+        );
+        if (error) {
+          writeLocal();
+          void this.enqueueRemote('member_relationship', saved.id, 'upsert', saved);
+          this.addAuditLog(
+            actor,
+            isEdit ? 'Family Link Updated (Pending Sync)' : 'Family Link Added (Pending Sync)',
+            'Family',
+            `${rName} linked as ${saved.relationshipType} of ${pName} — Supabase returned: ${error.message}`,
+            'warning'
+          );
+          emitUpdate();
+          return { ok: false, mode: 'local', relationship: saved, error: error.message };
+        }
+        writeLocal();
+        this.addAuditLog(
+          actor,
+          isEdit ? 'Family Link Updated' : 'Family Link Added',
+          'Family',
+          `${rName} linked as ${saved.relationshipType} of ${pName}${saved.endDate ? ` (ended ${saved.endDate})` : ''} — confirmed in Supabase.`,
+          'info'
+        );
+        emitUpdate();
+        return { ok: true, mode: 'supabase', relationship: saved };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to reach Supabase.';
+        writeLocal();
+        void this.enqueueRemote('member_relationship', saved.id, 'upsert', saved);
+        emitUpdate();
+        return { ok: false, mode: 'local', relationship: saved, error: msg };
+      }
+    }
+
+    writeLocal();
+    this.addAuditLog(
+      actor,
+      isEdit ? 'Family Link Updated' : 'Family Link Added',
+      'Family',
+      `${rName} linked as ${saved.relationshipType} of ${pName}${saved.endDate ? ` (ended ${saved.endDate})` : ''}.`,
+      'info'
+    );
+    emitUpdate();
+    return { ok: true, mode: 'local', relationship: saved };
+  }
+
+  /**
+   * Removes ONLY the relationship link between two members.
+   * NEVER deletes either underlying member profile.
+   */
+  public async deleteMemberRelationship(id: string, actor?: User | null): Promise<{ ok: boolean; error?: string }> {
+    const existing = this.getMemberRelationships();
+    const target = existing.find((r) => r.id === id);
+    if (!target) return { ok: false, error: 'Relationship link not found.' };
+
+    const members = this.getMembers();
+    const pName = members.find((m) => m.id === target.personId)?.fullName || target.personId;
+    const rName = members.find((m) => m.id === target.relatedMemberId)?.fullName || target.relatedMemberId;
+
+    this.setItem(
+      KEYS.MEMBER_RELATIONSHIPS,
+      existing.filter((r) => r.id !== id)
+    );
+
+    if (isSupabaseConfigured() && supabase) {
+      try {
+        const { error } = await supabase.from('member_relationships').delete().eq('id', id);
+        if (error) {
+          void this.enqueueRemote('member_relationship', id, 'delete', { id });
+        }
+      } catch {
+        void this.enqueueRemote('member_relationship', id, 'delete', { id });
+      }
+    }
+
+    this.addAuditLog(
+      actor,
+      'Family Link Removed',
+      'Family',
+      `Removed ${target.relationshipType} link between ${pName} and ${rName}. Both member records preserved.`,
+      'warning'
+    );
+    emitUpdate();
+    return { ok: true };
+  }
+
+  // Configurable Church Membership Registration Form
+  public getMembershipFormConfig(): MembershipFormConfig {
+    const stored = this.getItem<MembershipFormConfig | null>(KEYS.MEMBERSHIP_FORM_CONFIG, null);
+    if (!stored || !Array.isArray(stored.sections) || stored.sections.length === 0) {
+      return createDefaultMembershipFormConfig();
+    }
+    return stored;
+  }
+
+  public getMembershipFormDraftConfig(): MembershipFormConfig {
+    const draft = this.getItem<MembershipFormConfig | null>(KEYS.MEMBERSHIP_FORM_DRAFT, null);
+    if (draft && Array.isArray(draft.sections) && draft.sections.length > 0) {
+      return draft;
+    }
+    const published = this.getMembershipFormConfig();
+    return JSON.parse(JSON.stringify(published)) as MembershipFormConfig;
+  }
+
+  public saveMembershipFormDraftConfig(config: MembershipFormConfig, actor?: User | null): void {
+    const updated: MembershipFormConfig = {
+      ...config,
+      status: 'draft',
+      updatedAt: new Date().toISOString(),
+      updatedBy: actor?.name || 'Admin',
+    };
+    this.setItem(KEYS.MEMBERSHIP_FORM_DRAFT, updated);
+    emitUpdate();
+  }
+
+  public async publishMembershipFormConfig(
+    config: MembershipFormConfig,
+    actor?: User | null
+  ): Promise<{ ok: boolean; mode: 'supabase' | 'local'; config: MembershipFormConfig; error?: string }> {
+    const current = this.getMembershipFormConfig();
+    const now = new Date().toISOString();
+    const published: MembershipFormConfig = {
+      ...config,
+      id: current.id || 'default-membership-form',
+      version: (current.version || 1) + 1,
+      status: 'published',
+      publishedAt: now,
+      publishedBy: actor?.name || 'Admin',
+      updatedAt: now,
+      updatedBy: actor?.name || 'Admin',
+    };
+
+    this.setItem(KEYS.MEMBERSHIP_FORM_CONFIG, published);
+    this.safeSetRaw(KEYS.MEMBERSHIP_FORM_DRAFT, JSON.stringify(published));
+
+    if (isSupabaseConfigured() && supabase) {
+      try {
+        const { error } = await supabase.from('membership_form_configs').upsert(
+          {
+            id: published.id,
+            organization_title: published.organizationTitle,
+            form_title: published.formTitle,
+            intro_text: published.introText,
+            version: published.version,
+            status: published.status,
+            sections: published.sections,
+            published_at: published.publishedAt,
+            published_by: published.publishedBy,
+            updated_at: published.updatedAt,
+            updated_by: published.updatedBy,
+          },
+          { onConflict: 'id' }
+        );
+        if (error) {
+          void this.enqueueRemote('membership_form_config', published.id, 'upsert', published);
+          this.addAuditLog(
+            actor,
+            'Membership Form Published (Local)',
+            'Form Builder',
+            `Published v${published.version} locally — Supabase warning: ${error.message}`,
+            'warning'
+          );
+          emitUpdate();
+          return { ok: false, mode: 'local', config: published, error: error.message };
+        }
+        this.addAuditLog(
+          actor,
+          'Membership Form Published',
+          'Form Builder',
+          `Published Church Membership Registration Form v${published.version} to Supabase.`,
+          'info'
+        );
+        emitUpdate();
+        return { ok: true, mode: 'supabase', config: published };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to reach Supabase.';
+        emitUpdate();
+        return { ok: false, mode: 'local', config: published, error: msg };
+      }
+    }
+
+    this.addAuditLog(
+      actor,
+      'Membership Form Published',
+      'Form Builder',
+      `Published Church Membership Registration Form v${published.version} (${published.sections.length} sections).`,
+      'info'
+    );
+    emitUpdate();
+    return { ok: true, mode: 'local', config: published };
+  }
+
+  public resetMembershipFormConfig(actor?: User | null): MembershipFormConfig {
+    const def = createDefaultMembershipFormConfig();
+    const prev = this.getMembershipFormConfig();
+    def.version = (prev.version || 1) + 1;
+    def.publishedBy = actor?.name || 'Admin';
+    def.updatedBy = actor?.name || 'Admin';
+    this.setItem(KEYS.MEMBERSHIP_FORM_CONFIG, def);
+    this.setItem(KEYS.MEMBERSHIP_FORM_DRAFT, def);
+    this.addAuditLog(
+      actor,
+      'Membership Form Reset',
+      'Form Builder',
+      `Restored default 6-section Church Membership Registration Form (v${def.version}).`,
+      'warning'
+    );
+    emitUpdate();
+    return def;
+  }
+
+  // Membership Registration Drafts
+  public getMembershipDrafts(): MembershipDraft[] {
+    return this.getItem<MembershipDraft[]>(KEYS.MEMBERSHIP_DRAFTS, []);
+  }
+
+  public async saveMembershipDraft(draft: MembershipDraft): Promise<{ mode: 'supabase' | 'local'; error?: string }> {
+    const list = this.getMembershipDrafts();
+    const saved: MembershipDraft = {
+      ...draft,
+      updatedAt: new Date().toISOString(),
+    };
+    const idx = list.findIndex((d) => d.id === saved.id);
+    if (idx >= 0) list[idx] = saved;
+    else list.unshift(saved);
+    this.setItem(KEYS.MEMBERSHIP_DRAFTS, list);
+
+    if (isSupabaseConfigured() && supabase) {
+      try {
+        const { error } = await supabase.from('membership_drafts').upsert(
+          {
+            id: saved.id,
+            member_id: saved.memberId || null,
+            household_id: saved.householdId || null,
+            assembly_id: saved.assemblyId,
+            assembly_name: saved.assemblyName,
+            display_name: saved.displayName,
+            values: saved.values,
+            recorded_by_user_id: saved.recordedByUserId,
+            recorded_by_name: saved.recordedByName,
+            created_at: saved.createdAt,
+            updated_at: saved.updatedAt,
+          },
+          { onConflict: 'id' }
+        );
+        emitUpdate();
+        if (error) return { mode: 'local', error: error.message };
+        return { mode: 'supabase' };
+      } catch (err) {
+        emitUpdate();
+        return { mode: 'local', error: err instanceof Error ? err.message : 'Offline' };
+      }
+    }
+    emitUpdate();
+    return { mode: 'local' };
+  }
+
+  public async deleteMembershipDraft(id: string): Promise<void> {
+    this.setItem(
+      KEYS.MEMBERSHIP_DRAFTS,
+      this.getMembershipDrafts().filter((d) => d.id !== id)
+    );
+    if (isSupabaseConfigured() && supabase) {
+      try {
+        await supabase.from('membership_drafts').delete().eq('id', id);
+      } catch {
+        // ignore if offline
+      }
+    }
     emitUpdate();
   }
 
@@ -1015,6 +1721,7 @@ class StorageService {
       households: this.getHouseholds(),
       householdLinks: this.getHouseholdLinks(),
       members: this.getMembers(),
+      memberRelationships: this.getMemberRelationships(),
       ministries: this.getMinistries(),
       ministryMembers: this.getMinistryMembers(),
       attendance: this.getAttendance(),
@@ -1030,6 +1737,8 @@ class StorageService {
       minutes: this.getMinutes(),
       documents: this.getDocuments().map(({ dataUrl: _d, ...meta }) => meta),
       templates: this.getReportTemplates(),
+      membershipFormConfig: this.getMembershipFormConfig(),
+      membershipDrafts: this.getMembershipDrafts(),
       auditLogs: this.getAuditLogs(),
     };
     return JSON.stringify(payload, null, 2);

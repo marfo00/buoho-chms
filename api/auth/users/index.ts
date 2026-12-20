@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import {
   applySecurityHeaders,
+  AuthConfigError,
+  findUserByUsername,
   GenericReq,
   GenericRes,
   getAuthenticatedUser,
@@ -50,8 +52,8 @@ export default async function handler(req: GenericReq, res: GenericRes) {
         return res.status(400).json({ error: 'Local assembly assignment is required for local accounts.' });
       }
 
-      const users = await loadUsers();
-      if (users.some((u) => u.username.toLowerCase() === username)) {
+      const existing = await findUserByUsername(username);
+      if (existing) {
         return res.status(409).json({ error: `Username "${username}" is already taken.` });
       }
 
@@ -83,6 +85,9 @@ export default async function handler(req: GenericReq, res: GenericRes) {
 
     return res.status(405).json({ error: 'Method not allowed' });
   } catch (err) {
+    if (err instanceof AuthConfigError) {
+      return res.status(503).json({ error: err.message, missingEnvVars: err.missingEnvVars });
+    }
     return res.status(500).json({ error: err instanceof Error ? err.message : 'User request failed' });
   }
 }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, Lock, Plus, Unlock, UserCog } from 'lucide-react';
+import { KeyRound, Lock, Plus, SlidersHorizontal, Unlock, UserCog } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { storageService } from '../../services/storageService';
 import { ROLE_LABELS } from '../../lib/permissions';
@@ -103,6 +103,37 @@ export const UserManagementView: React.FC = () => {
     setResetResult({ username: data.username, password: data.temporaryPassword });
   };
 
+  const toggleFormConfigPermission = async (u: Omit<User, 'permissions'>) => {
+    const current = u.extraPermissions || [];
+    const hasGrant = current.includes('membership_form.configure');
+    const next = hasGrant
+      ? current.filter((p) => p !== 'membership_form.configure')
+      : [...current, 'membership_form.configure'];
+    const res = await apiFetch(`/api/auth/users/${u.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ extraPermissions: next }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      notify(data.error || 'Could not update permission.', 'error');
+      return;
+    }
+    storageService.addAuditLog(
+      currentUser,
+      hasGrant ? 'Form Config Revoked' : 'Form Config Authorized',
+      'Users',
+      `${hasGrant ? 'Revoked' : 'Granted'} membership form configuration access for "${u.username}".`,
+      'warning'
+    );
+    notify(
+      hasGrant
+        ? `Revoked Form Configuration access for "${u.username}".`
+        : `Authorized "${u.username}" to configure the Membership Registration Form.`,
+      'success'
+    );
+    await loadUsers();
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -149,7 +180,24 @@ export const UserManagementView: React.FC = () => {
                       </span>
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <div className="inline-flex items-center gap-2">
+                      <div className="inline-flex items-center flex-wrap justify-end gap-2">
+                        {u.role === 'district_clerk' && (
+                          <button
+                            type="button"
+                            onClick={() => void toggleFormConfigPermission(u)}
+                            className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                              (u.extraPermissions || []).includes('membership_form.configure')
+                                ? 'bg-[#0B1B4F] text-[#F8C300]'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                            }`}
+                            title="Allow or revoke access to Membership Form Configuration"
+                          >
+                            <SlidersHorizontal className="w-3 h-3" />
+                            {(u.extraPermissions || []).includes('membership_form.configure')
+                              ? 'Form Config: On'
+                              : 'Form Config: Off'}
+                          </button>
+                        )}
                         <button type="button" onClick={() => void resetPassword(u)} className="h-8 px-2.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer">
                           <KeyRound className="w-3 h-3" /> Reset Password
                         </button>

@@ -1,5 +1,6 @@
 import {
   applySecurityHeaders,
+  AuthConfigError,
   createTempPassword,
   GenericReq,
   GenericRes,
@@ -45,6 +46,9 @@ export default async function handler(req: GenericReq, res: GenericRes) {
       temporaryPassword,
     });
   } catch (err) {
+    if (err instanceof AuthConfigError) {
+      return res.status(503).json({ error: err.message, missingEnvVars: err.missingEnvVars });
+    }
     return res.status(500).json({ error: err instanceof Error ? err.message : 'Password reset failed' });
   }
 }
