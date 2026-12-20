@@ -1,8 +1,9 @@
 node_modules/
-build/
-dist/
-coverage/
-data/
+/build/
+/dist/
+/coverage/
+# Ignore only root runtime auth store — never ignore src/data/
+/data/
 .DS_Store
 *.log
 .env*
