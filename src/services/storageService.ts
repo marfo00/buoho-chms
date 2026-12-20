@@ -74,12 +74,36 @@ const makeId = (prefix: string) =>
 
 class StorageService {
   private initialized = false;
+  private memoryFallback = new Map<string, string>();
   public lastSyncError: string | null = null;
   public lastSyncedAt: string | null = null;
 
+  private safeGetRaw(key: string): string | null {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const val = localStorage.getItem(key);
+        if (val !== null) return val;
+      }
+    } catch {
+      // Storage blocked (e.g., restricted iframe / private mode) — fall back to memory
+    }
+    return this.memoryFallback.get(key) ?? null;
+  }
+
+  private safeSetRaw(key: string, serialized: string): void {
+    this.memoryFallback.set(key, serialized);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, serialized);
+      }
+    } catch (err) {
+      console.warn(`LocalStorage unavailable for ${key}; using in-memory store.`, err);
+    }
+  }
+
   private getItem<T>(key: string, fallback: T): T {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = this.safeGetRaw(key);
       if (!raw) return fallback;
       return JSON.parse(raw) as T;
     } catch {
@@ -89,9 +113,15 @@ class StorageService {
 
   private setItem<T>(key: string, value: T): void {
     try {
-      localStorage.setItem(key, JSON.stringify(value));
+      this.safeSetRaw(key, JSON.stringify(value));
     } catch (err) {
       console.error(`Failed saving ${key}:`, err);
+    }
+  }
+
+  private seedIfMissing<T>(key: string, value: T): void {
+    if (this.safeGetRaw(key) === null) {
+      this.setItem(key, value);
     }
   }
 
@@ -100,28 +130,28 @@ class StorageService {
     this.initialized = true;
 
     // Seed ONLY when keys do not exist — NEVER overwrite existing user records
-    if (!localStorage.getItem(KEYS.SETTINGS)) this.setItem(KEYS.SETTINGS, INITIAL_SETTINGS);
-    if (!localStorage.getItem(KEYS.ASSEMBLIES)) this.setItem(KEYS.ASSEMBLIES, INITIAL_ASSEMBLIES);
-    if (!localStorage.getItem(KEYS.OFFICERS)) this.setItem(KEYS.OFFICERS, INITIAL_OFFICERS);
-    if (!localStorage.getItem(KEYS.HOUSEHOLDS)) this.setItem(KEYS.HOUSEHOLDS, [] as Household[]);
-    if (!localStorage.getItem(KEYS.HOUSEHOLD_LINKS)) this.setItem(KEYS.HOUSEHOLD_LINKS, [] as HouseholdMemberLink[]);
-    if (!localStorage.getItem(KEYS.MEMBERS)) this.setItem(KEYS.MEMBERS, INITIAL_MEMBERS);
-    if (!localStorage.getItem(KEYS.MINISTRIES)) this.setItem(KEYS.MINISTRIES, INITIAL_MINISTRIES);
-    if (!localStorage.getItem(KEYS.MINISTRY_MEMBERS)) this.setItem(KEYS.MINISTRY_MEMBERS, [] as MinistryMember[]);
-    if (!localStorage.getItem(KEYS.ATTENDANCE)) this.setItem(KEYS.ATTENDANCE, INITIAL_ATTENDANCE);
-    if (!localStorage.getItem(KEYS.ATTENDANCE_ENTRIES)) this.setItem(KEYS.ATTENDANCE_ENTRIES, [] as AttendanceEntry[]);
-    if (!localStorage.getItem(KEYS.VISITATION_PLANS)) this.setItem(KEYS.VISITATION_PLANS, [] as VisitationPlan[]);
-    if (!localStorage.getItem(KEYS.VISITATION_RECORDS)) this.setItem(KEYS.VISITATION_RECORDS, [] as VisitationRecord[]);
-    if (!localStorage.getItem(KEYS.FOLLOW_UPS)) this.setItem(KEYS.FOLLOW_UPS, [] as FollowUpTask[]);
-    if (!localStorage.getItem(KEYS.FINANCE_CATS)) this.setItem(KEYS.FINANCE_CATS, INITIAL_FINANCE_CATEGORIES);
-    if (!localStorage.getItem(KEYS.TRANSACTIONS)) this.setItem(KEYS.TRANSACTIONS, [] as FinancialTransaction[]);
-    if (!localStorage.getItem(KEYS.TITHE)) this.setItem(KEYS.TITHE, [] as TitheRecord[]);
-    if (!localStorage.getItem(KEYS.WELFARE)) this.setItem(KEYS.WELFARE, INITIAL_WELFARE_EVENTS);
-    if (!localStorage.getItem(KEYS.RETURNS)) this.setItem(KEYS.RETURNS, INITIAL_RETURNS);
-    if (!localStorage.getItem(KEYS.MINUTES)) this.setItem(KEYS.MINUTES, [] as MinutesRecord[]);
-    if (!localStorage.getItem(KEYS.DOCUMENTS)) this.setItem(KEYS.DOCUMENTS, [] as DocumentRecord[]);
-    if (!localStorage.getItem(KEYS.TEMPLATES)) this.setItem(KEYS.TEMPLATES, INITIAL_REPORT_TEMPLATES);
-    if (!localStorage.getItem(KEYS.AUDIT)) this.setItem(KEYS.AUDIT, INITIAL_AUDIT_LOGS);
+    this.seedIfMissing(KEYS.SETTINGS, INITIAL_SETTINGS);
+    this.seedIfMissing(KEYS.ASSEMBLIES, INITIAL_ASSEMBLIES);
+    this.seedIfMissing(KEYS.OFFICERS, INITIAL_OFFICERS);
+    this.seedIfMissing(KEYS.HOUSEHOLDS, [] as Household[]);
+    this.seedIfMissing(KEYS.HOUSEHOLD_LINKS, [] as HouseholdMemberLink[]);
+    this.seedIfMissing(KEYS.MEMBERS, INITIAL_MEMBERS);
+    this.seedIfMissing(KEYS.MINISTRIES, INITIAL_MINISTRIES);
+    this.seedIfMissing(KEYS.MINISTRY_MEMBERS, [] as MinistryMember[]);
+    this.seedIfMissing(KEYS.ATTENDANCE, INITIAL_ATTENDANCE);
+    this.seedIfMissing(KEYS.ATTENDANCE_ENTRIES, [] as AttendanceEntry[]);
+    this.seedIfMissing(KEYS.VISITATION_PLANS, [] as VisitationPlan[]);
+    this.seedIfMissing(KEYS.VISITATION_RECORDS, [] as VisitationRecord[]);
+    this.seedIfMissing(KEYS.FOLLOW_UPS, [] as FollowUpTask[]);
+    this.seedIfMissing(KEYS.FINANCE_CATS, INITIAL_FINANCE_CATEGORIES);
+    this.seedIfMissing(KEYS.TRANSACTIONS, [] as FinancialTransaction[]);
+    this.seedIfMissing(KEYS.TITHE, [] as TitheRecord[]);
+    this.seedIfMissing(KEYS.WELFARE, INITIAL_WELFARE_EVENTS);
+    this.seedIfMissing(KEYS.RETURNS, INITIAL_RETURNS);
+    this.seedIfMissing(KEYS.MINUTES, [] as MinutesRecord[]);
+    this.seedIfMissing(KEYS.DOCUMENTS, [] as DocumentRecord[]);
+    this.seedIfMissing(KEYS.TEMPLATES, INITIAL_REPORT_TEMPLATES);
+    this.seedIfMissing(KEYS.AUDIT, INITIAL_AUDIT_LOGS);
 
     if (isSupabaseConfigured()) {
       void this.syncFromSupabase();

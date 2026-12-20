@@ -8,6 +8,7 @@ export const LoginView: React.FC = () => {
   const { login, setupInitialAdmin, needsSetup, authLoading } = useAuth();
   const settings = storageService.getSettings();
 
+  const [mode, setMode] = useState<'login' | 'setup'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -16,6 +17,8 @@ export const LoginView: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const showSetupForm = needsSetup && mode === 'setup';
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,7 +52,7 @@ export const LoginView: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B1B4F] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#F6F8FB] lg:bg-[#0B1B4F] flex flex-col lg:flex-row">
       {/* Left Institutional Brand Panel */}
       <div className="hidden lg:flex lg:w-[46%] flex-col justify-between p-12 text-white relative overflow-hidden">
         <div
@@ -100,10 +103,31 @@ export const LoginView: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-7 sm:p-8">
-            {authLoading ? (
-              <div className="py-10 text-center text-sm text-slate-500">Checking authentication status...</div>
-            ) : needsSetup ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-7 sm:p-8 shadow-xs">
+            {needsSetup && !authLoading && (
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl mb-5">
+                <button
+                  type="button"
+                  onClick={() => { setMode('login'); setError(''); }}
+                  className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                    !showSetupForm ? 'bg-white text-[#0B1B4F] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMode('setup'); setError(''); }}
+                  className={`py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                    showSetupForm ? 'bg-white text-[#0B1B4F] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  First-Time Setup
+                </button>
+              </div>
+            )}
+
+            {showSetupForm ? (
               <form onSubmit={handleSetup} className="space-y-4">
                 <div>
                   <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#12307D] mb-1">
@@ -219,6 +243,22 @@ export const LoginView: React.FC = () => {
                     Your role and assembly access are assigned automatically after sign-in.
                   </p>
                 </div>
+
+                {needsSetup && !authLoading && (
+                  <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                    <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                    <div>
+                      No administrator account exists on this server yet.{' '}
+                      <button
+                        type="button"
+                        onClick={() => { setMode('setup'); setError(''); }}
+                        className="font-semibold underline cursor-pointer"
+                      >
+                        Create Administrator
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {error && (
                   <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">

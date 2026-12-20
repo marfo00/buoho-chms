@@ -57,15 +57,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [perspective, setPerspectiveState] = useState<PerspectiveOverride | null>(null);
 
   const refreshAuthStatus = useCallback(async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4000);
     try {
-      const res = await fetch('/api/auth/status');
+      const res = await fetch('/api/auth/status', { signal: controller.signal });
       if (res.ok) {
         const data = await res.json();
         setNeedsSetup(Boolean(data.needsSetup));
       }
     } catch {
-      // keep existing state
+      // keep existing state so the sign-in form remains usable
     } finally {
+      window.clearTimeout(timer);
       setAuthLoading(false);
     }
   }, []);
